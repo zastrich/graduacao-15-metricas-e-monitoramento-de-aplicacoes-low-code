@@ -317,7 +317,7 @@ SENTINELA_PAINEL_SENHA={{SENTINELA_PAINEL_SENHA}}
 KB_DIR={{CAMINHO_ABSOLUTO}}/n8n/conhecimento
 ```
 
-Verificações sem instância: `npm run n8n:validar` e `npm run test:n8n`.
+Verificações sem o n8n no ar: `npm run test:n8n` (só depois de `npm install`) e `npm run n8n:validar` (exige também `npm run n8n:install`).
 
 ## Estrutura
 

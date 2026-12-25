@@ -365,6 +365,7 @@ Mapeado ao **OWASP Top 10 para aplicações LLM** (fonte do enunciado):
    * Revisão contra o enunciado: o README ganhou a explicação dos principais nós e exemplos reais de entrada e saída.
    * Roteiro em [`ROTEIRO-PITCH.md`](../roteiro/ROTEIRO-PITCH.md), narração com voz clonada no ElevenLabs, telas gravadas no navegador logado e montagem com FFmpeg.
    * Vídeo publicado no YouTube como não listado: https://youtu.be/kQEcyfGMvPY
+   * Repositório público: https://github.com/zastrich/graduacao-15-metricas-e-monitoramento-de-aplicacoes-low-code
    * Três correções ao reiniciar o ambiente e gravar:
      * webhook do Telegram registrado de novo a cada início com túnel (`registrar-telegram.ts`);
      * janela padrão do painel e do JSON de métricas, que estava em 1 h, agora em 7 dias;
