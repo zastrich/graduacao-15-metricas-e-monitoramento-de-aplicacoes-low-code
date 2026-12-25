@@ -24,7 +24,7 @@ Você atua como **Estudante de Graduação em Inteligência Artificial e Automa�
 └── scripts/                  # organizado pelas fases da disciplina
     ├── 01-estudo/            # transcrição das aulas
     ├── 02-trabalho-tecnico/  # apps-script/ e n8n/ (workflows, regras, lib, e2e, tests)
-    ├── 03-trabalho-teorico/  # read_pdf.ts, populate-doc.gs, baixar-pdf-doc.ts
+    ├── 03-trabalho-teorico/  # read_pdf.ts, populate-doc.gs, publicar-teorico.mts (gera Docs, sumário e PDF)
     └── 04-video-pitch/       # audio/, video/ (gravação e FFmpeg), publicacao/ (YouTube)
 ```
 

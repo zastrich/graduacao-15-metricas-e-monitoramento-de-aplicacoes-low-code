@@ -344,7 +344,7 @@ Verificações sem o n8n no ar: `npm run test:n8n` (só depois de `npm install`)
     │   ├── tests/            # testes de unidade
     │   ├── falhas.ts         # gerador de falhas simuladas
     │   └── e2e-sentinela.ts  # cenários ponta a ponta
-    ├── 03-trabalho-teorico/  # parte teórica
+    ├── 03-trabalho-teorico/  # parte teórica (publicar-teorico.mts gera o Google Docs e o PDF)
     └── 04-video-pitch/       # narração, gravação e montagem do vídeo
 ```
 

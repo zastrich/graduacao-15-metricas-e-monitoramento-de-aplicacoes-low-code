@@ -28,3 +28,5 @@ scripts/04-video-pitch/video/ffmpeg/
 *exemplo*
 # Túnel HTTPS (cloudflared portátil, baixado localmente)
 n8n/tunel/
+# IDs do projeto e do documento do trabalho teórico
+scripts/03-trabalho-teorico/.teorico.json
