@@ -1,0 +1,30 @@
+# IDE
+.vscode/
+.kiro/
+.agents/
+# Videos e áudios
+src/video/
+*.mp3
+*.mp4
+# Dependências
+node_modules/
+# Segredos
+.env
+scripts/.env
+# Dados da instância local do n8n (database, config com encryptionKey, logs)
+n8n/instancia/.n8n/
+n8n/instancia/.cache/
+# Estado local (IDs de credenciais e workflows criados na instância local)
+scripts/02-trabalho-tecnico/n8n/.credenciais.json
+scripts/02-trabalho-tecnico/n8n/.estado.json
+# Saídas temporárias do Playwright MCP
+.playwright-mcp/
+# Saídas temporárias de build/validação
+n8n/tmp/
+scripts/04-video-pitch/video/.perfil/
+scripts/04-video-pitch/video/saida/
+scripts/04-video-pitch/video/ffmpeg/
+# Exemplos
+*exemplo*
+# Túnel HTTPS (cloudflared portátil, baixado localmente)
+n8n/tunel/

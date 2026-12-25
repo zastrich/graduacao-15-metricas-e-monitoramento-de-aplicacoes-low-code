@@ -1,0 +1,45 @@
+{
+  "name": "scripts",
+  "version": "1.0.0",
+  "description": "Scripts do trabalho: workflows n8n do Sentinela (02), parte teórica (03) e vídeo pitch (04)",
+  "main": "03-trabalho-teorico/read_pdf.ts",
+  "scripts": {
+    "read-pdf": "tsx 03-trabalho-teorico/read_pdf.ts",
+    "test:n8n": "tsx --test 02-trabalho-tecnico/n8n/tests/*.test.ts",
+    "n8n:install": "npm --prefix ../n8n/instancia install",
+    "n8n:version": "tsx 02-trabalho-tecnico/n8n/n8n-local.ts version",
+    "n8n:start": "tsx 02-trabalho-tecnico/n8n/n8n-local.ts start",
+    "n8n:start:tunel": "tsx 02-trabalho-tecnico/n8n/n8n-local.ts start --tunel",
+    "n8n:ping": "tsx 02-trabalho-tecnico/n8n/ping.ts",
+    "n8n:gerar": "tsx 02-trabalho-tecnico/n8n/gerar.ts",
+    "n8n:validar": "tsx 02-trabalho-tecnico/n8n/validar.ts",
+    "n8n:verificar": "tsx 02-trabalho-tecnico/n8n/publicar.ts --verificar",
+    "n8n:publicar": "tsx 02-trabalho-tecnico/n8n/publicar.ts",
+    "n8n:credenciais": "tsx 02-trabalho-tecnico/n8n/criar-credenciais.ts",
+    "n8n:sql": "tsx 02-trabalho-tecnico/n8n/aplicar-sql.ts",
+    "n8n:verificar-kb": "tsx 02-trabalho-tecnico/n8n/verificar-kb.ts",
+    "n8n:testar-mcp": "tsx 02-trabalho-tecnico/n8n/testar-mcp.ts",
+    "n8n:testar-agente": "tsx 02-trabalho-tecnico/n8n/testar-agente.ts",
+    "n8n:testar-aprovacao": "tsx 02-trabalho-tecnico/n8n/testar-aprovacao.ts",
+    "n8n:status": "tsx 02-trabalho-tecnico/n8n/status.ts",
+    "n8n:export": "tsx 02-trabalho-tecnico/n8n/exportar-api.ts",
+    "n8n:testar-gemini": "tsx 02-trabalho-tecnico/n8n/testar-gemini.ts",
+    "n8n:capturar-painel": "tsx 02-trabalho-tecnico/n8n/capturar-painel.ts",
+    "n8n:falhas": "tsx 02-trabalho-tecnico/n8n/falhas.ts",
+    "n8n:e2e-sentinela": "tsx 02-trabalho-tecnico/n8n/e2e-sentinela.ts",
+    "n8n:capturar-prints": "tsx 02-trabalho-tecnico/n8n/capturar-prints.ts",
+    "n8n:registrar-telegram": "tsx 02-trabalho-tecnico/n8n/registrar-telegram.ts"
+  },
+  "dependencies": {
+    "@types/pg": "^8.23.1",
+    "pdf-parse": "^1.1.1",
+    "pg": "^8.23.1"
+  },
+  "devDependencies": {
+    "@types/node": "^20.0.0",
+    "@types/pdf-parse": "^1.1.4",
+    "playwright-core": "^1.65.1",
+    "tsx": "^4.7.0",
+    "typescript": "^5.0.0"
+  }
+}

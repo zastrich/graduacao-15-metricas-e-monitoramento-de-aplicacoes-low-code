@@ -1,0 +1,103 @@
+{
+  "name": "[DEMO-EST] Estoque de demonstração",
+  "nodes": [
+    {
+      "id": "0d43601f-3d16-405f-a870-ab7562de0441",
+      "name": "Novo item",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2.2,
+      "position": [
+        0,
+        300
+      ],
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "sentinela/demo-estoque",
+        "authentication": "headerAuth",
+        "responseMode": "lastNode",
+        "responseData": "firstEntryJson",
+        "options": {}
+      },
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "@@CRED:sentinela",
+          "name": "Sentinela (token interno)"
+        }
+      },
+      "webhookId": "b63c6e2c-8fc2-43bf-9dbb-6562b35c71a5"
+    },
+    {
+      "id": "1508bb67-4466-47d4-964f-109c6459ffa4",
+      "name": "Processar item",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        260,
+        300
+      ],
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "select demo_processar() as resultado;",
+        "options": {}
+      },
+      "credentials": {
+        "postgres": {
+          "id": "@@CRED:supabase",
+          "name": "Supabase Postgres"
+        }
+      }
+    },
+    {
+      "id": "ad6b447d-aa7f-4348-a631-a7666a617c93",
+      "name": "Item processado",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        520,
+        300
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "language": "javaScript",
+        "jsCode": "const p = $('Novo item').first().json.body || {};\nreturn [{ json: { ok: true, item: String(p.pedido ?? p.item ?? 'sem-id').slice(0, 40), resultado: $input.first().json.resultado, processado_em: new Date().toISOString() } }];"
+      }
+    }
+  ],
+  "connections": {
+    "Novo item": {
+      "main": [
+        [
+          {
+            "node": "Processar item",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Processar item": {
+      "main": [
+        [
+          {
+            "node": "Item processado",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "America/Sao_Paulo",
+    "saveManualExecutions": true,
+    "saveDataErrorExecution": "all",
+    "saveDataSuccessExecution": "all",
+    "saveExecutionProgress": true,
+    "errorWorkflow": "@@WF:F14-A"
+  },
+  "meta": {
+    "codigo": "DEMO-EST",
+    "gerado_por": "scripts/02-trabalho-tecnico/n8n/gerar.ts"
+  }
+}

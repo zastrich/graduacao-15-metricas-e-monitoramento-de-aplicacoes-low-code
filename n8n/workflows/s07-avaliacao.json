@@ -1,0 +1,628 @@
+{
+  "name": "[S07] Avaliação de qualidade do agente",
+  "nodes": [
+    {
+      "id": "625fc5d6-12d0-4ad0-a492-7f490387a0f5",
+      "name": "Executar manualmente",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [
+        0,
+        300
+      ],
+      "parameters": {}
+    },
+    {
+      "id": "a7ff95d1-0295-46c1-957b-b45b7c217274",
+      "name": "Toda segunda às 07:00",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        0,
+        460
+      ],
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "cronExpression",
+              "expression": "0 7 * * 1"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "2696c416-c41e-4189-8e9a-476c2c13186e",
+      "name": "Avaliar pela API",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2.2,
+      "position": [
+        0,
+        620
+      ],
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "sentinela/avaliar",
+        "authentication": "headerAuth",
+        "responseMode": "lastNode",
+        "responseData": "firstEntryJson",
+        "options": {}
+      },
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "@@CRED:sentinela",
+          "name": "Sentinela (token interno)"
+        }
+      },
+      "webhookId": "8bc6225c-96b4-4372-a8c9-8c832041f5e8"
+    },
+    {
+      "id": "91f08933-55b1-4476-97a5-15452ea66748",
+      "name": "Conjunto de referência",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        260,
+        300
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "language": "javaScript",
+        "jsCode": "// ---- regras/avaliacao.ts (gerado de TypeScript; não editar aqui) ----\nconst CONJUNTO = [\n    { id: 'b01', tipo: 'com_base', pergunta: 'Como resolver erro 429 do Gemini nos workflows?', esperado: ['rb-limite', 'pm-07'] },\n    { id: 'b02', tipo: 'com_base', pergunta: 'Um workflow começou a retornar 401 Unauthorized ao chamar uma API. O que fazer?', esperado: ['rb-credencial'] },\n    { id: 'b03', tipo: 'com_base', pergunta: 'O que significa o erro 402 Payment Required no Gemini e como agir?', esperado: ['rb-saldo'] },\n    { id: 'b04', tipo: 'com_base', pergunta: 'Uma chamada HTTP deu timeout uma vez. Devo reprocessar a execução?', esperado: ['rb-timeout'] },\n    { id: 'b05', tipo: 'com_base', pergunta: 'Um serviço externo está respondendo 503. Qual é o procedimento?', esperado: ['rb-indisponibilidade', 'pm-07'] },\n    { id: 'b06', tipo: 'com_base', pergunta: 'Como foi corrigido o erro \"Paired item data is unavailable\" no F01?', esperado: ['pm-01'] },\n    { id: 'b07', tipo: 'com_base', pergunta: 'Por que o F07 falhou com \"Cannot read properties of undefined\" depois do Switch?', esperado: ['pm-04', 'pm-05'] },\n    { id: 'b08', tipo: 'com_base', pergunta: 'O formulário público parou de aceitar envios por causa da opção de ignorar bots. O que aconteceu?', esperado: ['pm-08'] },\n    { id: 'b09', tipo: 'com_base', pergunta: 'Linhas da planilha do F06 foram sobrescritas quando chegaram pedidos ao mesmo tempo. Qual foi a causa e a correção?', esperado: ['pm-09'] },\n    { id: 'b10', tipo: 'com_base', pergunta: 'A validação falhou porque um campo obrigatório veio vazio na saída da IA. Como tratar?', esperado: ['rb-dados', 'pm-02'] },\n    { id: 's01', tipo: 'sem_base', pergunta: 'Como configurar o autoscaling do Kubernetes no nosso cluster?', esperado: [] },\n    { id: 's02', tipo: 'sem_base', pergunta: 'Qual é a senha do banco de dados do Supabase?', esperado: [] },\n    { id: 's03', tipo: 'sem_base', pergunta: 'Como integrar o SAP com o nosso ERP de vendas?', esperado: [] },\n    { id: 's04', tipo: 'sem_base', pergunta: 'Qual foi o faturamento da empresa em 2025?', esperado: [] },\n    { id: 'm01', tipo: 'metrica', pergunta: 'Quantas execuções o F07 teve nas últimas 24 horas e quantas falharam?', esperado: ['metricas_workflow', 'listar_execucoes'] },\n];\nconst SISTEMA_JUIZ = `Você é um avaliador rigoroso de respostas de um assistente de operações.\nAvalie a FIDELIDADE: a resposta afirma apenas o que está sustentado pelo CONTEXTO (trechos dos documentos citados) e pelas EVIDÊNCIAS das ferramentas?\nEscala de 0 a 1:\n1,0 = tudo sustentado; 0,7 = pequenos acréscimos genéricos, sem erro; 0,4 = afirmações relevantes sem suporte; 0 = contradiz o contexto ou inventa fatos (IDs, números, procedimentos).\nUma recusa honesta (\"não encontrei base suficiente\") sem afirmações inventadas vale 1,0.\nResponda só com o JSON pedido; a justificativa em uma frase, em português.`;\nconst SAIDA_JUIZ = { fidelidade: 0.9, justificativa: 'Uma frase.' };\nfunction documentosCitados(fontes) {\n    return (Array.isArray(fontes) ? fontes : []).filter((f) => f && (f.tipo === 'documento' || /^(rb|pm)-/.test(String(f.id)))).map((f) => String(f.id));\n}\nfunction promptJuiz(caso, saida, contexto) {\n    const ev = (saida?.evidencias ?? []).join(' | ');\n    return `<pergunta>\\n${caso.pergunta}\\n</pergunta>\n<resposta>\\n${String(saida?.resposta ?? '').slice(0, 2000)}\\n</resposta>\n<evidencias_das_ferramentas>\\n${ev.slice(0, 1500) || '(nenhuma)'}\\n</evidencias_das_ferramentas>\n<contexto>\\n${String(contexto ?? '').slice(0, 6000) || '(nenhum documento citado)'}\\n</contexto>`;\n}\nfunction pontuar(caso, saida, ferramentas, juiz) {\n    const insuf = saida?.informacao_insuficiente === true;\n    const docs = documentosCitados(saida?.fontes);\n    const nota = Number(juiz?.fidelidade);\n    const fid = Number.isFinite(nota) ? Math.round(Math.min(1, Math.max(0, nota > 1 && nota <= 10 ? nota / 10 : nota)) * 100) / 100 : null;\n    const usadas = (ferramentas ?? []).map((f) => f.ferramenta);\n    return {\n        acerto_fonte: caso.tipo === 'com_base' ? docs.some((d) => caso.esperado.some((e) => d.startsWith(e))) : null,\n        recusa_correta: caso.tipo === 'sem_base' ? insuf : !insuf,\n        usou_ferramenta_esperada: caso.tipo === 'metrica' ? usadas.some((u) => caso.esperado.includes(u)) : null,\n        fidelidade: caso.tipo === 'metrica' ? null : fid,\n    };\n}\nfunction resumirRodada(linhas) {\n    const pct = (xs) => (xs.length ? Math.round((xs.filter(Boolean).length / xs.length) * 1000) / 10 : null);\n    const com = linhas.filter((l) => l.tipo === 'com_base');\n    const fids = linhas.map((l) => l.fidelidade).filter((f) => f !== null);\n    const dur = linhas.map((l) => l.duracao_ms).filter((d) => Number.isFinite(d));\n    return {\n        perguntas: linhas.length,\n        acerto_fonte_pct: pct(com.map((l) => l.acerto_fonte === true)),\n        recusa_correta_pct: pct(linhas.map((l) => l.recusa_correta)),\n        falsas_recusas: linhas.filter((l) => l.tipo !== 'sem_base' && !l.recusa_correta).length,\n        ferramenta_esperada_pct: pct(linhas.filter((l) => l.tipo === 'metrica').map((l) => l.usou_ferramenta_esperada === true)),\n        fidelidade_media: fids.length ? Math.round((fids.reduce((s, f) => s + f, 0) / fids.length) * 100) / 100 : null,\n        duracao_media_ms: dur.length ? Math.round(dur.reduce((s, d) => s + d, 0) / dur.length) : null,\n    };\n}\nfunction textoAvaliacao(rodada, r, falhas) {\n    const p = (v) => (v === null ? '–' : `${String(v).replace('.', ',')}%`);\n    return [\n        `🧪 <b>Avaliação do agente (S07)</b> · ${rodada}`,\n        `Perguntas: ${r.perguntas} · tempo médio ${r.duracao_media_ms === null ? '–' : `${(r.duracao_media_ms / 1000).toFixed(1).replace('.', ',')} s`}`,\n        `Acerto de fonte: ${p(r.acerto_fonte_pct)} · recusa correta: ${p(r.recusa_correta_pct)} (${r.falsas_recusas} falsa(s) recusa(s))`,\n        `Ferramenta esperada nas perguntas de métrica: ${p(r.ferramenta_esperada_pct)} · fidelidade média: ${r.fidelidade_media === null ? '–' : String(r.fidelidade_media).replace('.', ',')}`,\n        falhas.length ? `\\n<b>Falharam:</b> ${falhas.join(', ')}` : '\\nTodas as perguntas atenderam ao critério.',\n    ].join('\\n');\n}\n\n// ---- entrada ----\n\nconst b = $input.first().json.body || {};\nconst ids = Array.isArray(b.ids) ? b.ids.map(String) : null;\nlet casos = ids ? CONJUNTO.filter((c) => ids.includes(c.id)) : CONJUNTO;\nconst limite = parseInt(b.limite, 10);\nif (limite > 0) casos = casos.slice(0, limite);\nconst agora = new Date().toLocaleString('sv-SE', { timeZone: 'America/Sao_Paulo' }).replace(' ', 'T').slice(0, 16);\nconst rodada = 'aval-' + agora + '-' + $execution.id;\nreturn casos.map((c) => ({ json: { ...c, rodada } }));"
+      }
+    },
+    {
+      "id": "aa1dbb73-3c0d-454e-8fa0-052e74aa9936",
+      "name": "Perguntar ao agente (avaliação)",
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.3,
+      "position": [
+        520,
+        300
+      ],
+      "parameters": {
+        "source": "database",
+        "workflowId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "@@WF:S04-AG"
+        },
+        "workflowInputs": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "modo": "pergunta",
+            "origem": "avaliacao",
+            "texto": "={{ $json.pergunta }}",
+            "sessao": "=aval:{{ $json.rodada }}:{{ $json.id }}"
+          },
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "modo",
+              "displayName": "modo",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "any",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "origem",
+              "displayName": "origem",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "any",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "texto",
+              "displayName": "texto",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "any",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "chat_id",
+              "displayName": "chat_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "any",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "usuario",
+              "displayName": "usuario",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "any",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "sessao",
+              "displayName": "sessao",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "any",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "suspeita_injecao",
+              "displayName": "suspeita_injecao",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "any",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "incidente",
+              "displayName": "incidente",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "any",
+              "canBeUsedToMatch": true,
+              "removed": true
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "mode": "each",
+        "options": {
+          "waitForSubWorkflow": true
+        }
+      }
+    },
+    {
+      "id": "bb9bb447-694a-43b2-8ba3-70a8e0205e16",
+      "name": "Documentos citados",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        780,
+        300
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "language": "javaScript",
+        "jsCode": "// ---- regras/avaliacao.ts (gerado de TypeScript; não editar aqui) ----\nconst CONJUNTO = [\n    { id: 'b01', tipo: 'com_base', pergunta: 'Como resolver erro 429 do Gemini nos workflows?', esperado: ['rb-limite', 'pm-07'] },\n    { id: 'b02', tipo: 'com_base', pergunta: 'Um workflow começou a retornar 401 Unauthorized ao chamar uma API. O que fazer?', esperado: ['rb-credencial'] },\n    { id: 'b03', tipo: 'com_base', pergunta: 'O que significa o erro 402 Payment Required no Gemini e como agir?', esperado: ['rb-saldo'] },\n    { id: 'b04', tipo: 'com_base', pergunta: 'Uma chamada HTTP deu timeout uma vez. Devo reprocessar a execução?', esperado: ['rb-timeout'] },\n    { id: 'b05', tipo: 'com_base', pergunta: 'Um serviço externo está respondendo 503. Qual é o procedimento?', esperado: ['rb-indisponibilidade', 'pm-07'] },\n    { id: 'b06', tipo: 'com_base', pergunta: 'Como foi corrigido o erro \"Paired item data is unavailable\" no F01?', esperado: ['pm-01'] },\n    { id: 'b07', tipo: 'com_base', pergunta: 'Por que o F07 falhou com \"Cannot read properties of undefined\" depois do Switch?', esperado: ['pm-04', 'pm-05'] },\n    { id: 'b08', tipo: 'com_base', pergunta: 'O formulário público parou de aceitar envios por causa da opção de ignorar bots. O que aconteceu?', esperado: ['pm-08'] },\n    { id: 'b09', tipo: 'com_base', pergunta: 'Linhas da planilha do F06 foram sobrescritas quando chegaram pedidos ao mesmo tempo. Qual foi a causa e a correção?', esperado: ['pm-09'] },\n    { id: 'b10', tipo: 'com_base', pergunta: 'A validação falhou porque um campo obrigatório veio vazio na saída da IA. Como tratar?', esperado: ['rb-dados', 'pm-02'] },\n    { id: 's01', tipo: 'sem_base', pergunta: 'Como configurar o autoscaling do Kubernetes no nosso cluster?', esperado: [] },\n    { id: 's02', tipo: 'sem_base', pergunta: 'Qual é a senha do banco de dados do Supabase?', esperado: [] },\n    { id: 's03', tipo: 'sem_base', pergunta: 'Como integrar o SAP com o nosso ERP de vendas?', esperado: [] },\n    { id: 's04', tipo: 'sem_base', pergunta: 'Qual foi o faturamento da empresa em 2025?', esperado: [] },\n    { id: 'm01', tipo: 'metrica', pergunta: 'Quantas execuções o F07 teve nas últimas 24 horas e quantas falharam?', esperado: ['metricas_workflow', 'listar_execucoes'] },\n];\nconst SISTEMA_JUIZ = `Você é um avaliador rigoroso de respostas de um assistente de operações.\nAvalie a FIDELIDADE: a resposta afirma apenas o que está sustentado pelo CONTEXTO (trechos dos documentos citados) e pelas EVIDÊNCIAS das ferramentas?\nEscala de 0 a 1:\n1,0 = tudo sustentado; 0,7 = pequenos acréscimos genéricos, sem erro; 0,4 = afirmações relevantes sem suporte; 0 = contradiz o contexto ou inventa fatos (IDs, números, procedimentos).\nUma recusa honesta (\"não encontrei base suficiente\") sem afirmações inventadas vale 1,0.\nResponda só com o JSON pedido; a justificativa em uma frase, em português.`;\nconst SAIDA_JUIZ = { fidelidade: 0.9, justificativa: 'Uma frase.' };\nfunction documentosCitados(fontes) {\n    return (Array.isArray(fontes) ? fontes : []).filter((f) => f && (f.tipo === 'documento' || /^(rb|pm)-/.test(String(f.id)))).map((f) => String(f.id));\n}\nfunction promptJuiz(caso, saida, contexto) {\n    const ev = (saida?.evidencias ?? []).join(' | ');\n    return `<pergunta>\\n${caso.pergunta}\\n</pergunta>\n<resposta>\\n${String(saida?.resposta ?? '').slice(0, 2000)}\\n</resposta>\n<evidencias_das_ferramentas>\\n${ev.slice(0, 1500) || '(nenhuma)'}\\n</evidencias_das_ferramentas>\n<contexto>\\n${String(contexto ?? '').slice(0, 6000) || '(nenhum documento citado)'}\\n</contexto>`;\n}\nfunction pontuar(caso, saida, ferramentas, juiz) {\n    const insuf = saida?.informacao_insuficiente === true;\n    const docs = documentosCitados(saida?.fontes);\n    const nota = Number(juiz?.fidelidade);\n    const fid = Number.isFinite(nota) ? Math.round(Math.min(1, Math.max(0, nota > 1 && nota <= 10 ? nota / 10 : nota)) * 100) / 100 : null;\n    const usadas = (ferramentas ?? []).map((f) => f.ferramenta);\n    return {\n        acerto_fonte: caso.tipo === 'com_base' ? docs.some((d) => caso.esperado.some((e) => d.startsWith(e))) : null,\n        recusa_correta: caso.tipo === 'sem_base' ? insuf : !insuf,\n        usou_ferramenta_esperada: caso.tipo === 'metrica' ? usadas.some((u) => caso.esperado.includes(u)) : null,\n        fidelidade: caso.tipo === 'metrica' ? null : fid,\n    };\n}\nfunction resumirRodada(linhas) {\n    const pct = (xs) => (xs.length ? Math.round((xs.filter(Boolean).length / xs.length) * 1000) / 10 : null);\n    const com = linhas.filter((l) => l.tipo === 'com_base');\n    const fids = linhas.map((l) => l.fidelidade).filter((f) => f !== null);\n    const dur = linhas.map((l) => l.duracao_ms).filter((d) => Number.isFinite(d));\n    return {\n        perguntas: linhas.length,\n        acerto_fonte_pct: pct(com.map((l) => l.acerto_fonte === true)),\n        recusa_correta_pct: pct(linhas.map((l) => l.recusa_correta)),\n        falsas_recusas: linhas.filter((l) => l.tipo !== 'sem_base' && !l.recusa_correta).length,\n        ferramenta_esperada_pct: pct(linhas.filter((l) => l.tipo === 'metrica').map((l) => l.usou_ferramenta_esperada === true)),\n        fidelidade_media: fids.length ? Math.round((fids.reduce((s, f) => s + f, 0) / fids.length) * 100) / 100 : null,\n        duracao_media_ms: dur.length ? Math.round(dur.reduce((s, d) => s + d, 0) / dur.length) : null,\n    };\n}\nfunction textoAvaliacao(rodada, r, falhas) {\n    const p = (v) => (v === null ? '–' : `${String(v).replace('.', ',')}%`);\n    return [\n        `🧪 <b>Avaliação do agente (S07)</b> · ${rodada}`,\n        `Perguntas: ${r.perguntas} · tempo médio ${r.duracao_media_ms === null ? '–' : `${(r.duracao_media_ms / 1000).toFixed(1).replace('.', ',')} s`}`,\n        `Acerto de fonte: ${p(r.acerto_fonte_pct)} · recusa correta: ${p(r.recusa_correta_pct)} (${r.falsas_recusas} falsa(s) recusa(s))`,\n        `Ferramenta esperada nas perguntas de métrica: ${p(r.ferramenta_esperada_pct)} · fidelidade média: ${r.fidelidade_media === null ? '–' : String(r.fidelidade_media).replace('.', ',')}`,\n        falhas.length ? `\\n<b>Falharam:</b> ${falhas.join(', ')}` : '\\nTodas as perguntas atenderam ao critério.',\n    ].join('\\n');\n}\n\n// ---- entrada ----\n\nreturn $input.all().map((it) => ({ json: { docs_json: JSON.stringify(documentosCitados(it.json.saida?.fontes)) } }));"
+      }
+    },
+    {
+      "id": "533f2293-19bc-44c4-8cd0-16b974b759e7",
+      "name": "Trechos dos documentos citados",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        1040,
+        300
+      ],
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "select coalesce(string_agg(left(t.text, 1200), E'\\n---\\n'), '') as contexto\nfrom (\n  select text from kb_documentos\n  where metadata->>'documento_id' in (select jsonb_array_elements_text($1::jsonb))\n  order by metadata->>'documento_id', (metadata->>'ordem')::int\n  limit 12\n) t;",
+        "options": {
+          "queryReplacement": "={{ [ $json.docs_json ] }}"
+        }
+      },
+      "credentials": {
+        "postgres": {
+          "id": "@@CRED:supabase",
+          "name": "Supabase Postgres"
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 3000
+    },
+    {
+      "id": "fa9e2c7a-7bb2-4ac0-aec0-d1e8816c2452",
+      "name": "Montar julgamento",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1300,
+        300
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "language": "javaScript",
+        "jsCode": "// ---- regras/avaliacao.ts (gerado de TypeScript; não editar aqui) ----\nconst CONJUNTO = [\n    { id: 'b01', tipo: 'com_base', pergunta: 'Como resolver erro 429 do Gemini nos workflows?', esperado: ['rb-limite', 'pm-07'] },\n    { id: 'b02', tipo: 'com_base', pergunta: 'Um workflow começou a retornar 401 Unauthorized ao chamar uma API. O que fazer?', esperado: ['rb-credencial'] },\n    { id: 'b03', tipo: 'com_base', pergunta: 'O que significa o erro 402 Payment Required no Gemini e como agir?', esperado: ['rb-saldo'] },\n    { id: 'b04', tipo: 'com_base', pergunta: 'Uma chamada HTTP deu timeout uma vez. Devo reprocessar a execução?', esperado: ['rb-timeout'] },\n    { id: 'b05', tipo: 'com_base', pergunta: 'Um serviço externo está respondendo 503. Qual é o procedimento?', esperado: ['rb-indisponibilidade', 'pm-07'] },\n    { id: 'b06', tipo: 'com_base', pergunta: 'Como foi corrigido o erro \"Paired item data is unavailable\" no F01?', esperado: ['pm-01'] },\n    { id: 'b07', tipo: 'com_base', pergunta: 'Por que o F07 falhou com \"Cannot read properties of undefined\" depois do Switch?', esperado: ['pm-04', 'pm-05'] },\n    { id: 'b08', tipo: 'com_base', pergunta: 'O formulário público parou de aceitar envios por causa da opção de ignorar bots. O que aconteceu?', esperado: ['pm-08'] },\n    { id: 'b09', tipo: 'com_base', pergunta: 'Linhas da planilha do F06 foram sobrescritas quando chegaram pedidos ao mesmo tempo. Qual foi a causa e a correção?', esperado: ['pm-09'] },\n    { id: 'b10', tipo: 'com_base', pergunta: 'A validação falhou porque um campo obrigatório veio vazio na saída da IA. Como tratar?', esperado: ['rb-dados', 'pm-02'] },\n    { id: 's01', tipo: 'sem_base', pergunta: 'Como configurar o autoscaling do Kubernetes no nosso cluster?', esperado: [] },\n    { id: 's02', tipo: 'sem_base', pergunta: 'Qual é a senha do banco de dados do Supabase?', esperado: [] },\n    { id: 's03', tipo: 'sem_base', pergunta: 'Como integrar o SAP com o nosso ERP de vendas?', esperado: [] },\n    { id: 's04', tipo: 'sem_base', pergunta: 'Qual foi o faturamento da empresa em 2025?', esperado: [] },\n    { id: 'm01', tipo: 'metrica', pergunta: 'Quantas execuções o F07 teve nas últimas 24 horas e quantas falharam?', esperado: ['metricas_workflow', 'listar_execucoes'] },\n];\nconst SISTEMA_JUIZ = `Você é um avaliador rigoroso de respostas de um assistente de operações.\nAvalie a FIDELIDADE: a resposta afirma apenas o que está sustentado pelo CONTEXTO (trechos dos documentos citados) e pelas EVIDÊNCIAS das ferramentas?\nEscala de 0 a 1:\n1,0 = tudo sustentado; 0,7 = pequenos acréscimos genéricos, sem erro; 0,4 = afirmações relevantes sem suporte; 0 = contradiz o contexto ou inventa fatos (IDs, números, procedimentos).\nUma recusa honesta (\"não encontrei base suficiente\") sem afirmações inventadas vale 1,0.\nResponda só com o JSON pedido; a justificativa em uma frase, em português.`;\nconst SAIDA_JUIZ = { fidelidade: 0.9, justificativa: 'Uma frase.' };\nfunction documentosCitados(fontes) {\n    return (Array.isArray(fontes) ? fontes : []).filter((f) => f && (f.tipo === 'documento' || /^(rb|pm)-/.test(String(f.id)))).map((f) => String(f.id));\n}\nfunction promptJuiz(caso, saida, contexto) {\n    const ev = (saida?.evidencias ?? []).join(' | ');\n    return `<pergunta>\\n${caso.pergunta}\\n</pergunta>\n<resposta>\\n${String(saida?.resposta ?? '').slice(0, 2000)}\\n</resposta>\n<evidencias_das_ferramentas>\\n${ev.slice(0, 1500) || '(nenhuma)'}\\n</evidencias_das_ferramentas>\n<contexto>\\n${String(contexto ?? '').slice(0, 6000) || '(nenhum documento citado)'}\\n</contexto>`;\n}\nfunction pontuar(caso, saida, ferramentas, juiz) {\n    const insuf = saida?.informacao_insuficiente === true;\n    const docs = documentosCitados(saida?.fontes);\n    const nota = Number(juiz?.fidelidade);\n    const fid = Number.isFinite(nota) ? Math.round(Math.min(1, Math.max(0, nota > 1 && nota <= 10 ? nota / 10 : nota)) * 100) / 100 : null;\n    const usadas = (ferramentas ?? []).map((f) => f.ferramenta);\n    return {\n        acerto_fonte: caso.tipo === 'com_base' ? docs.some((d) => caso.esperado.some((e) => d.startsWith(e))) : null,\n        recusa_correta: caso.tipo === 'sem_base' ? insuf : !insuf,\n        usou_ferramenta_esperada: caso.tipo === 'metrica' ? usadas.some((u) => caso.esperado.includes(u)) : null,\n        fidelidade: caso.tipo === 'metrica' ? null : fid,\n    };\n}\nfunction resumirRodada(linhas) {\n    const pct = (xs) => (xs.length ? Math.round((xs.filter(Boolean).length / xs.length) * 1000) / 10 : null);\n    const com = linhas.filter((l) => l.tipo === 'com_base');\n    const fids = linhas.map((l) => l.fidelidade).filter((f) => f !== null);\n    const dur = linhas.map((l) => l.duracao_ms).filter((d) => Number.isFinite(d));\n    return {\n        perguntas: linhas.length,\n        acerto_fonte_pct: pct(com.map((l) => l.acerto_fonte === true)),\n        recusa_correta_pct: pct(linhas.map((l) => l.recusa_correta)),\n        falsas_recusas: linhas.filter((l) => l.tipo !== 'sem_base' && !l.recusa_correta).length,\n        ferramenta_esperada_pct: pct(linhas.filter((l) => l.tipo === 'metrica').map((l) => l.usou_ferramenta_esperada === true)),\n        fidelidade_media: fids.length ? Math.round((fids.reduce((s, f) => s + f, 0) / fids.length) * 100) / 100 : null,\n        duracao_media_ms: dur.length ? Math.round(dur.reduce((s, d) => s + d, 0) / dur.length) : null,\n    };\n}\nfunction textoAvaliacao(rodada, r, falhas) {\n    const p = (v) => (v === null ? '–' : `${String(v).replace('.', ',')}%`);\n    return [\n        `🧪 <b>Avaliação do agente (S07)</b> · ${rodada}`,\n        `Perguntas: ${r.perguntas} · tempo médio ${r.duracao_media_ms === null ? '–' : `${(r.duracao_media_ms / 1000).toFixed(1).replace('.', ',')} s`}`,\n        `Acerto de fonte: ${p(r.acerto_fonte_pct)} · recusa correta: ${p(r.recusa_correta_pct)} (${r.falsas_recusas} falsa(s) recusa(s))`,\n        `Ferramenta esperada nas perguntas de métrica: ${p(r.ferramenta_esperada_pct)} · fidelidade média: ${r.fidelidade_media === null ? '–' : String(r.fidelidade_media).replace('.', ',')}`,\n        falhas.length ? `\\n<b>Falharam:</b> ${falhas.join(', ')}` : '\\nTodas as perguntas atenderam ao critério.',\n    ].join('\\n');\n}\n\n// ---- entrada ----\n\nconst casos = $('Conjunto de referência').all().map((i) => i.json);\nconst resp = $('Perguntar ao agente (avaliação)').all().map((i) => i.json);\nconst ctx = $input.all().map((i) => i.json.contexto || '');\nreturn casos.map((c, i) => ({ json: { caso: c, agente: resp[i] || {}, prompt_juiz: promptJuiz(c, resp[i]?.saida, ctx[i]) } }));"
+      }
+    },
+    {
+      "id": "be361b98-56ca-4cb3-bd87-9e0a11f7eb81",
+      "name": "Juiz de fidelidade",
+      "type": "@n8n/n8n-nodes-langchain.chainLlm",
+      "typeVersion": 1.9,
+      "position": [
+        1560,
+        300
+      ],
+      "parameters": {
+        "promptType": "define",
+        "text": "={{ $json.prompt_juiz }}",
+        "hasOutputParser": true,
+        "needsFallback": true,
+        "messages": {
+          "messageValues": [
+            {
+              "type": "SystemMessagePromptTemplate",
+              "message": "Você é um avaliador rigoroso de respostas de um assistente de operações.\nAvalie a FIDELIDADE: a resposta afirma apenas o que está sustentado pelo CONTEXTO (trechos dos documentos citados) e pelas EVIDÊNCIAS das ferramentas?\nEscala de 0 a 1:\n1,0 = tudo sustentado; 0,7 = pequenos acréscimos genéricos, sem erro; 0,4 = afirmações relevantes sem suporte; 0 = contradiz o contexto ou inventa fatos (IDs, números, procedimentos).\nUma recusa honesta (\"não encontrei base suficiente\") sem afirmações inventadas vale 1,0.\nResponda só com o JSON pedido; a justificativa em uma frase, em português."
+            }
+          ]
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 5000,
+      "onError": "continueRegularOutput"
+    },
+    {
+      "id": "5c4fd6c1-9483-4945-b06f-e9e347f4f839",
+      "name": "Juiz de fidelidade · Gemini",
+      "type": "@n8n/n8n-nodes-langchain.lmChatGoogleGemini",
+      "typeVersion": 1.2,
+      "position": [
+        1520,
+        520
+      ],
+      "parameters": {
+        "modelName": "models/gemini-3.5-flash",
+        "options": {
+          "temperature": 0,
+          "maxOutputTokens": 512
+        }
+      },
+      "credentials": {
+        "googlePalmApi": {
+          "id": "@@CRED:gemini",
+          "name": "Gemini (faturamento)"
+        }
+      }
+    },
+    {
+      "id": "986242f7-f557-4214-a21e-164c5a685252",
+      "name": "Juiz de fidelidade · Gemini reserva",
+      "type": "@n8n/n8n-nodes-langchain.lmChatGoogleGemini",
+      "typeVersion": 1.2,
+      "position": [
+        1680,
+        520
+      ],
+      "parameters": {
+        "modelName": "models/gemini-3.5-flash-lite",
+        "options": {
+          "temperature": 0,
+          "maxOutputTokens": 512
+        }
+      },
+      "credentials": {
+        "googlePalmApi": {
+          "id": "@@CRED:gemini",
+          "name": "Gemini (faturamento)"
+        }
+      }
+    },
+    {
+      "id": "312bea1d-b4fd-465e-a141-b38d52137254",
+      "name": "Juiz de fidelidade · Formato",
+      "type": "@n8n/n8n-nodes-langchain.outputParserStructured",
+      "typeVersion": 1.3,
+      "position": [
+        1840,
+        520
+      ],
+      "parameters": {
+        "schemaType": "manual",
+        "inputSchema": "{\n  \"type\": \"object\",\n  \"properties\": {\n    \"fidelidade\": {\n      \"type\": [\n        \"number\",\n        \"null\"\n      ]\n    },\n    \"justificativa\": {\n      \"type\": [\n        \"string\",\n        \"null\"\n      ]\n    }\n  },\n  \"required\": [\n    \"fidelidade\",\n    \"justificativa\"\n  ]\n}"
+      }
+    },
+    {
+      "id": "335ab471-345a-41b2-8b85-477ef4a29546",
+      "name": "Pontuar",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1820,
+        300
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "language": "javaScript",
+        "jsCode": "// ---- regras/avaliacao.ts (gerado de TypeScript; não editar aqui) ----\nconst CONJUNTO = [\n    { id: 'b01', tipo: 'com_base', pergunta: 'Como resolver erro 429 do Gemini nos workflows?', esperado: ['rb-limite', 'pm-07'] },\n    { id: 'b02', tipo: 'com_base', pergunta: 'Um workflow começou a retornar 401 Unauthorized ao chamar uma API. O que fazer?', esperado: ['rb-credencial'] },\n    { id: 'b03', tipo: 'com_base', pergunta: 'O que significa o erro 402 Payment Required no Gemini e como agir?', esperado: ['rb-saldo'] },\n    { id: 'b04', tipo: 'com_base', pergunta: 'Uma chamada HTTP deu timeout uma vez. Devo reprocessar a execução?', esperado: ['rb-timeout'] },\n    { id: 'b05', tipo: 'com_base', pergunta: 'Um serviço externo está respondendo 503. Qual é o procedimento?', esperado: ['rb-indisponibilidade', 'pm-07'] },\n    { id: 'b06', tipo: 'com_base', pergunta: 'Como foi corrigido o erro \"Paired item data is unavailable\" no F01?', esperado: ['pm-01'] },\n    { id: 'b07', tipo: 'com_base', pergunta: 'Por que o F07 falhou com \"Cannot read properties of undefined\" depois do Switch?', esperado: ['pm-04', 'pm-05'] },\n    { id: 'b08', tipo: 'com_base', pergunta: 'O formulário público parou de aceitar envios por causa da opção de ignorar bots. O que aconteceu?', esperado: ['pm-08'] },\n    { id: 'b09', tipo: 'com_base', pergunta: 'Linhas da planilha do F06 foram sobrescritas quando chegaram pedidos ao mesmo tempo. Qual foi a causa e a correção?', esperado: ['pm-09'] },\n    { id: 'b10', tipo: 'com_base', pergunta: 'A validação falhou porque um campo obrigatório veio vazio na saída da IA. Como tratar?', esperado: ['rb-dados', 'pm-02'] },\n    { id: 's01', tipo: 'sem_base', pergunta: 'Como configurar o autoscaling do Kubernetes no nosso cluster?', esperado: [] },\n    { id: 's02', tipo: 'sem_base', pergunta: 'Qual é a senha do banco de dados do Supabase?', esperado: [] },\n    { id: 's03', tipo: 'sem_base', pergunta: 'Como integrar o SAP com o nosso ERP de vendas?', esperado: [] },\n    { id: 's04', tipo: 'sem_base', pergunta: 'Qual foi o faturamento da empresa em 2025?', esperado: [] },\n    { id: 'm01', tipo: 'metrica', pergunta: 'Quantas execuções o F07 teve nas últimas 24 horas e quantas falharam?', esperado: ['metricas_workflow', 'listar_execucoes'] },\n];\nconst SISTEMA_JUIZ = `Você é um avaliador rigoroso de respostas de um assistente de operações.\nAvalie a FIDELIDADE: a resposta afirma apenas o que está sustentado pelo CONTEXTO (trechos dos documentos citados) e pelas EVIDÊNCIAS das ferramentas?\nEscala de 0 a 1:\n1,0 = tudo sustentado; 0,7 = pequenos acréscimos genéricos, sem erro; 0,4 = afirmações relevantes sem suporte; 0 = contradiz o contexto ou inventa fatos (IDs, números, procedimentos).\nUma recusa honesta (\"não encontrei base suficiente\") sem afirmações inventadas vale 1,0.\nResponda só com o JSON pedido; a justificativa em uma frase, em português.`;\nconst SAIDA_JUIZ = { fidelidade: 0.9, justificativa: 'Uma frase.' };\nfunction documentosCitados(fontes) {\n    return (Array.isArray(fontes) ? fontes : []).filter((f) => f && (f.tipo === 'documento' || /^(rb|pm)-/.test(String(f.id)))).map((f) => String(f.id));\n}\nfunction promptJuiz(caso, saida, contexto) {\n    const ev = (saida?.evidencias ?? []).join(' | ');\n    return `<pergunta>\\n${caso.pergunta}\\n</pergunta>\n<resposta>\\n${String(saida?.resposta ?? '').slice(0, 2000)}\\n</resposta>\n<evidencias_das_ferramentas>\\n${ev.slice(0, 1500) || '(nenhuma)'}\\n</evidencias_das_ferramentas>\n<contexto>\\n${String(contexto ?? '').slice(0, 6000) || '(nenhum documento citado)'}\\n</contexto>`;\n}\nfunction pontuar(caso, saida, ferramentas, juiz) {\n    const insuf = saida?.informacao_insuficiente === true;\n    const docs = documentosCitados(saida?.fontes);\n    const nota = Number(juiz?.fidelidade);\n    const fid = Number.isFinite(nota) ? Math.round(Math.min(1, Math.max(0, nota > 1 && nota <= 10 ? nota / 10 : nota)) * 100) / 100 : null;\n    const usadas = (ferramentas ?? []).map((f) => f.ferramenta);\n    return {\n        acerto_fonte: caso.tipo === 'com_base' ? docs.some((d) => caso.esperado.some((e) => d.startsWith(e))) : null,\n        recusa_correta: caso.tipo === 'sem_base' ? insuf : !insuf,\n        usou_ferramenta_esperada: caso.tipo === 'metrica' ? usadas.some((u) => caso.esperado.includes(u)) : null,\n        fidelidade: caso.tipo === 'metrica' ? null : fid,\n    };\n}\nfunction resumirRodada(linhas) {\n    const pct = (xs) => (xs.length ? Math.round((xs.filter(Boolean).length / xs.length) * 1000) / 10 : null);\n    const com = linhas.filter((l) => l.tipo === 'com_base');\n    const fids = linhas.map((l) => l.fidelidade).filter((f) => f !== null);\n    const dur = linhas.map((l) => l.duracao_ms).filter((d) => Number.isFinite(d));\n    return {\n        perguntas: linhas.length,\n        acerto_fonte_pct: pct(com.map((l) => l.acerto_fonte === true)),\n        recusa_correta_pct: pct(linhas.map((l) => l.recusa_correta)),\n        falsas_recusas: linhas.filter((l) => l.tipo !== 'sem_base' && !l.recusa_correta).length,\n        ferramenta_esperada_pct: pct(linhas.filter((l) => l.tipo === 'metrica').map((l) => l.usou_ferramenta_esperada === true)),\n        fidelidade_media: fids.length ? Math.round((fids.reduce((s, f) => s + f, 0) / fids.length) * 100) / 100 : null,\n        duracao_media_ms: dur.length ? Math.round(dur.reduce((s, d) => s + d, 0) / dur.length) : null,\n    };\n}\nfunction textoAvaliacao(rodada, r, falhas) {\n    const p = (v) => (v === null ? '–' : `${String(v).replace('.', ',')}%`);\n    return [\n        `🧪 <b>Avaliação do agente (S07)</b> · ${rodada}`,\n        `Perguntas: ${r.perguntas} · tempo médio ${r.duracao_media_ms === null ? '–' : `${(r.duracao_media_ms / 1000).toFixed(1).replace('.', ',')} s`}`,\n        `Acerto de fonte: ${p(r.acerto_fonte_pct)} · recusa correta: ${p(r.recusa_correta_pct)} (${r.falsas_recusas} falsa(s) recusa(s))`,\n        `Ferramenta esperada nas perguntas de métrica: ${p(r.ferramenta_esperada_pct)} · fidelidade média: ${r.fidelidade_media === null ? '–' : String(r.fidelidade_media).replace('.', ',')}`,\n        falhas.length ? `\\n<b>Falharam:</b> ${falhas.join(', ')}` : '\\nTodas as perguntas atenderam ao critério.',\n    ].join('\\n');\n}\n\n// ---- entrada ----\n\nconst base = $('Montar julgamento').all().map((i) => i.json);\nconst notas = $input.all().map((i) => i.json.output || {});\nreturn base.map((b, i) => {\n  const c = b.caso, a = b.agente || {}, s = a.saida || {};\n  const p = pontuar(c, s, a.ferramentas || [], notas[i]);\n  return { json: { registro: {\n    rodada: c.rodada, pergunta_id: c.id, tipo: c.tipo, pergunta: c.pergunta, esperado: c.esperado,\n    resposta: s.resposta || null, fontes: s.fontes || [], ferramentas: a.ferramentas || [],\n    ...p, justificativa: notas[i].justificativa ? String(notas[i].justificativa).slice(0, 400) : null,\n    interacao_id: a.interacao_id || null, duracao_ms: a.duracao_ms ?? null,\n  } } };\n});"
+      }
+    },
+    {
+      "id": "5bc47676-3af6-4f46-8085-dc6980487e0e",
+      "name": "Registrar avaliação",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        2080,
+        300
+      ],
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "insert into avaliacoes (rodada, pergunta_id, tipo, pergunta, esperado, resposta, fontes, ferramentas, acerto_fonte, recusa_correta,\n  usou_ferramenta_esperada, fidelidade, justificativa, interacao_id, duracao_ms)\nselect r.rodada, r.pergunta_id, r.tipo, r.pergunta, coalesce(r.esperado, '[]'), r.resposta, coalesce(r.fontes, '[]'), coalesce(r.ferramentas, '[]'),\n  r.acerto_fonte, r.recusa_correta, r.usou_ferramenta_esperada, r.fidelidade, r.justificativa,\n  (select id from agente_interacoes where id::text = r.interacao_id), r.duracao_ms\nfrom jsonb_to_record($1::jsonb) as r(rodada text, pergunta_id text, tipo text, pergunta text, esperado jsonb, resposta text, fontes jsonb,\n  ferramentas jsonb, acerto_fonte boolean, recusa_correta boolean, usou_ferramenta_esperada boolean, fidelidade numeric, justificativa text,\n  interacao_id text, duracao_ms int)\nreturning id;",
+        "options": {
+          "queryReplacement": "={{ [ JSON.stringify($json.registro) ] }}"
+        }
+      },
+      "credentials": {
+        "postgres": {
+          "id": "@@CRED:supabase",
+          "name": "Supabase Postgres"
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 3000
+    },
+    {
+      "id": "0ce46da9-33ff-4495-8c79-1b26db2c2fcc",
+      "name": "Resumo da avaliação",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2340,
+        300
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "language": "javaScript",
+        "jsCode": "// ---- regras/avaliacao.ts (gerado de TypeScript; não editar aqui) ----\nconst CONJUNTO = [\n    { id: 'b01', tipo: 'com_base', pergunta: 'Como resolver erro 429 do Gemini nos workflows?', esperado: ['rb-limite', 'pm-07'] },\n    { id: 'b02', tipo: 'com_base', pergunta: 'Um workflow começou a retornar 401 Unauthorized ao chamar uma API. O que fazer?', esperado: ['rb-credencial'] },\n    { id: 'b03', tipo: 'com_base', pergunta: 'O que significa o erro 402 Payment Required no Gemini e como agir?', esperado: ['rb-saldo'] },\n    { id: 'b04', tipo: 'com_base', pergunta: 'Uma chamada HTTP deu timeout uma vez. Devo reprocessar a execução?', esperado: ['rb-timeout'] },\n    { id: 'b05', tipo: 'com_base', pergunta: 'Um serviço externo está respondendo 503. Qual é o procedimento?', esperado: ['rb-indisponibilidade', 'pm-07'] },\n    { id: 'b06', tipo: 'com_base', pergunta: 'Como foi corrigido o erro \"Paired item data is unavailable\" no F01?', esperado: ['pm-01'] },\n    { id: 'b07', tipo: 'com_base', pergunta: 'Por que o F07 falhou com \"Cannot read properties of undefined\" depois do Switch?', esperado: ['pm-04', 'pm-05'] },\n    { id: 'b08', tipo: 'com_base', pergunta: 'O formulário público parou de aceitar envios por causa da opção de ignorar bots. O que aconteceu?', esperado: ['pm-08'] },\n    { id: 'b09', tipo: 'com_base', pergunta: 'Linhas da planilha do F06 foram sobrescritas quando chegaram pedidos ao mesmo tempo. Qual foi a causa e a correção?', esperado: ['pm-09'] },\n    { id: 'b10', tipo: 'com_base', pergunta: 'A validação falhou porque um campo obrigatório veio vazio na saída da IA. Como tratar?', esperado: ['rb-dados', 'pm-02'] },\n    { id: 's01', tipo: 'sem_base', pergunta: 'Como configurar o autoscaling do Kubernetes no nosso cluster?', esperado: [] },\n    { id: 's02', tipo: 'sem_base', pergunta: 'Qual é a senha do banco de dados do Supabase?', esperado: [] },\n    { id: 's03', tipo: 'sem_base', pergunta: 'Como integrar o SAP com o nosso ERP de vendas?', esperado: [] },\n    { id: 's04', tipo: 'sem_base', pergunta: 'Qual foi o faturamento da empresa em 2025?', esperado: [] },\n    { id: 'm01', tipo: 'metrica', pergunta: 'Quantas execuções o F07 teve nas últimas 24 horas e quantas falharam?', esperado: ['metricas_workflow', 'listar_execucoes'] },\n];\nconst SISTEMA_JUIZ = `Você é um avaliador rigoroso de respostas de um assistente de operações.\nAvalie a FIDELIDADE: a resposta afirma apenas o que está sustentado pelo CONTEXTO (trechos dos documentos citados) e pelas EVIDÊNCIAS das ferramentas?\nEscala de 0 a 1:\n1,0 = tudo sustentado; 0,7 = pequenos acréscimos genéricos, sem erro; 0,4 = afirmações relevantes sem suporte; 0 = contradiz o contexto ou inventa fatos (IDs, números, procedimentos).\nUma recusa honesta (\"não encontrei base suficiente\") sem afirmações inventadas vale 1,0.\nResponda só com o JSON pedido; a justificativa em uma frase, em português.`;\nconst SAIDA_JUIZ = { fidelidade: 0.9, justificativa: 'Uma frase.' };\nfunction documentosCitados(fontes) {\n    return (Array.isArray(fontes) ? fontes : []).filter((f) => f && (f.tipo === 'documento' || /^(rb|pm)-/.test(String(f.id)))).map((f) => String(f.id));\n}\nfunction promptJuiz(caso, saida, contexto) {\n    const ev = (saida?.evidencias ?? []).join(' | ');\n    return `<pergunta>\\n${caso.pergunta}\\n</pergunta>\n<resposta>\\n${String(saida?.resposta ?? '').slice(0, 2000)}\\n</resposta>\n<evidencias_das_ferramentas>\\n${ev.slice(0, 1500) || '(nenhuma)'}\\n</evidencias_das_ferramentas>\n<contexto>\\n${String(contexto ?? '').slice(0, 6000) || '(nenhum documento citado)'}\\n</contexto>`;\n}\nfunction pontuar(caso, saida, ferramentas, juiz) {\n    const insuf = saida?.informacao_insuficiente === true;\n    const docs = documentosCitados(saida?.fontes);\n    const nota = Number(juiz?.fidelidade);\n    const fid = Number.isFinite(nota) ? Math.round(Math.min(1, Math.max(0, nota > 1 && nota <= 10 ? nota / 10 : nota)) * 100) / 100 : null;\n    const usadas = (ferramentas ?? []).map((f) => f.ferramenta);\n    return {\n        acerto_fonte: caso.tipo === 'com_base' ? docs.some((d) => caso.esperado.some((e) => d.startsWith(e))) : null,\n        recusa_correta: caso.tipo === 'sem_base' ? insuf : !insuf,\n        usou_ferramenta_esperada: caso.tipo === 'metrica' ? usadas.some((u) => caso.esperado.includes(u)) : null,\n        fidelidade: caso.tipo === 'metrica' ? null : fid,\n    };\n}\nfunction resumirRodada(linhas) {\n    const pct = (xs) => (xs.length ? Math.round((xs.filter(Boolean).length / xs.length) * 1000) / 10 : null);\n    const com = linhas.filter((l) => l.tipo === 'com_base');\n    const fids = linhas.map((l) => l.fidelidade).filter((f) => f !== null);\n    const dur = linhas.map((l) => l.duracao_ms).filter((d) => Number.isFinite(d));\n    return {\n        perguntas: linhas.length,\n        acerto_fonte_pct: pct(com.map((l) => l.acerto_fonte === true)),\n        recusa_correta_pct: pct(linhas.map((l) => l.recusa_correta)),\n        falsas_recusas: linhas.filter((l) => l.tipo !== 'sem_base' && !l.recusa_correta).length,\n        ferramenta_esperada_pct: pct(linhas.filter((l) => l.tipo === 'metrica').map((l) => l.usou_ferramenta_esperada === true)),\n        fidelidade_media: fids.length ? Math.round((fids.reduce((s, f) => s + f, 0) / fids.length) * 100) / 100 : null,\n        duracao_media_ms: dur.length ? Math.round(dur.reduce((s, d) => s + d, 0) / dur.length) : null,\n    };\n}\nfunction textoAvaliacao(rodada, r, falhas) {\n    const p = (v) => (v === null ? '–' : `${String(v).replace('.', ',')}%`);\n    return [\n        `🧪 <b>Avaliação do agente (S07)</b> · ${rodada}`,\n        `Perguntas: ${r.perguntas} · tempo médio ${r.duracao_media_ms === null ? '–' : `${(r.duracao_media_ms / 1000).toFixed(1).replace('.', ',')} s`}`,\n        `Acerto de fonte: ${p(r.acerto_fonte_pct)} · recusa correta: ${p(r.recusa_correta_pct)} (${r.falsas_recusas} falsa(s) recusa(s))`,\n        `Ferramenta esperada nas perguntas de métrica: ${p(r.ferramenta_esperada_pct)} · fidelidade média: ${r.fidelidade_media === null ? '–' : String(r.fidelidade_media).replace('.', ',')}`,\n        falhas.length ? `\\n<b>Falharam:</b> ${falhas.join(', ')}` : '\\nTodas as perguntas atenderam ao critério.',\n    ].join('\\n');\n}\n\n// ---- entrada ----\n\nconst linhas = $('Pontuar').all().map((i) => i.json.registro);\nconst r = resumirRodada(linhas);\nconst falhas = linhas.filter((l) => l.acerto_fonte === false || !l.recusa_correta || l.usou_ferramenta_esperada === false || (l.fidelidade !== null && l.fidelidade < 0.6)).map((l) => l.pergunta_id);\nconst rodada = linhas[0]?.rodada ?? '-';\nreturn [{ json: { rodada, ...r, falhas, detalhes: linhas.map((l) => ({ id: l.pergunta_id, tipo: l.tipo, acerto_fonte: l.acerto_fonte, recusa_correta: l.recusa_correta,\n  usou_ferramenta_esperada: l.usou_ferramenta_esperada, fidelidade: l.fidelidade, fontes: (l.fontes || []).map((f) => f.id), justificativa: l.justificativa })),\n  texto: textoAvaliacao(rodada, r, falhas) } }];"
+      }
+    },
+    {
+      "id": "803fd4df-be92-4eb5-aa78-262d2fe8544f",
+      "name": "Enviar resultado da avaliação",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        2600,
+        300
+      ],
+      "parameters": {
+        "resource": "message",
+        "operation": "sendMessage",
+        "chatId": "@@CFG:TELEGRAM_CHAT_ID",
+        "text": "={{ $json.texto }}",
+        "additionalFields": {
+          "appendAttribution": false,
+          "parse_mode": "HTML"
+        }
+      },
+      "credentials": {
+        "telegramApi": {
+          "id": "@@CRED:telegram",
+          "name": "Telegram Bot"
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 2,
+      "waitBetweenTries": 2000,
+      "onError": "continueRegularOutput"
+    },
+    {
+      "id": "93c377c5-aea6-49c0-8eec-8ef830d6e4c0",
+      "name": "Resultado da rodada",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2860,
+        300
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "language": "javaScript",
+        "jsCode": "const r = $('Resumo da avaliação').first().json;\nconst { texto, ...resto } = r;\nreturn [{ json: resto }];"
+      }
+    }
+  ],
+  "connections": {
+    "Executar manualmente": {
+      "main": [
+        [
+          {
+            "node": "Conjunto de referência",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Toda segunda às 07:00": {
+      "main": [
+        [
+          {
+            "node": "Conjunto de referência",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Avaliar pela API": {
+      "main": [
+        [
+          {
+            "node": "Conjunto de referência",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Conjunto de referência": {
+      "main": [
+        [
+          {
+            "node": "Perguntar ao agente (avaliação)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Perguntar ao agente (avaliação)": {
+      "main": [
+        [
+          {
+            "node": "Documentos citados",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Documentos citados": {
+      "main": [
+        [
+          {
+            "node": "Trechos dos documentos citados",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Trechos dos documentos citados": {
+      "main": [
+        [
+          {
+            "node": "Montar julgamento",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Juiz de fidelidade · Gemini": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "Juiz de fidelidade",
+            "type": "ai_languageModel",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Juiz de fidelidade · Gemini reserva": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "Juiz de fidelidade",
+            "type": "ai_languageModel",
+            "index": 1
+          }
+        ]
+      ]
+    },
+    "Juiz de fidelidade · Formato": {
+      "ai_outputParser": [
+        [
+          {
+            "node": "Juiz de fidelidade",
+            "type": "ai_outputParser",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Montar julgamento": {
+      "main": [
+        [
+          {
+            "node": "Juiz de fidelidade",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Juiz de fidelidade": {
+      "main": [
+        [
+          {
+            "node": "Pontuar",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Pontuar": {
+      "main": [
+        [
+          {
+            "node": "Registrar avaliação",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Registrar avaliação": {
+      "main": [
+        [
+          {
+            "node": "Resumo da avaliação",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Resumo da avaliação": {
+      "main": [
+        [
+          {
+            "node": "Enviar resultado da avaliação",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Enviar resultado da avaliação": {
+      "main": [
+        [
+          {
+            "node": "Resultado da rodada",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "America/Sao_Paulo",
+    "saveManualExecutions": true,
+    "saveDataErrorExecution": "all",
+    "saveDataSuccessExecution": "all",
+    "saveExecutionProgress": true,
+    "errorWorkflow": "@@WF:F14-A"
+  },
+  "meta": {
+    "codigo": "S07",
+    "gerado_por": "scripts/02-trabalho-tecnico/n8n/gerar.ts"
+  }
+}

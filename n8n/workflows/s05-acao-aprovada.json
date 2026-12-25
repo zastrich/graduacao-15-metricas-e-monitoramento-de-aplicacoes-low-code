@@ -1,0 +1,1181 @@
+{
+  "name": "[S05] Executar ação aprovada",
+  "nodes": [
+    {
+      "id": "ff1ef4d1-8049-432b-9b59-c1cd844cdf87",
+      "name": "Pedido registrado",
+      "type": "n8n-nodes-base.executeWorkflowTrigger",
+      "typeVersion": 1.1,
+      "position": [
+        0,
+        300
+      ],
+      "parameters": {
+        "inputSource": "workflowInputs",
+        "workflowInputs": {
+          "values": [
+            {
+              "name": "pedido_id",
+              "type": "any"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "086ab893-9856-4418-aaba-c6e572a181dc",
+      "name": "Reenviar pedido (API)",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2.2,
+      "position": [
+        0,
+        460
+      ],
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "sentinela/aprovar",
+        "authentication": "headerAuth",
+        "responseMode": "onReceived",
+        "options": {}
+      },
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "@@CRED:sentinela",
+          "name": "Sentinela (token interno)"
+        }
+      },
+      "webhookId": "392c5741-3539-4879-a5ac-d4353dfc8064"
+    },
+    {
+      "id": "77fd6d8a-9aa4-4340-bf77-0b90da161ecd",
+      "name": "Entrada",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        260,
+        300
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "language": "javaScript",
+        "jsCode": "const j = $input.first().json;\nconst e = j.body && typeof j.body === 'object' ? j.body : j;\nreturn [{ json: { pedido_id: String(e.pedido_id ?? '').replace(/\\D/g, '') } }];"
+      }
+    },
+    {
+      "id": "b7dff032-a57f-4142-9f95-7a7a36ae5ebb",
+      "name": "Carregar pedido",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        520,
+        300
+      ],
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "select id::text as id, acao, alvo_workflow_id, alvo_workflow, alvo_execucao_id, motivo, solicitante, incidente_id::text as incidente_id, status, criado_em\nfrom acoes_aprovacao where id::text = $1 and status = 'pendente';",
+        "options": {
+          "queryReplacement": "={{ [ $json.pedido_id ] }}"
+        }
+      },
+      "credentials": {
+        "postgres": {
+          "id": "@@CRED:supabase",
+          "name": "Supabase Postgres"
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 3000,
+      "alwaysOutputData": true
+    },
+    {
+      "id": "9e10868e-68b5-4b32-8c7c-d2e50ad7a7c6",
+      "name": "Pedido pendente?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.3,
+      "position": [
+        780,
+        300
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": false,
+            "leftValue": "",
+            "typeValidation": "loose"
+          },
+          "conditions": [
+            {
+              "id": "c8fd4344-53c0-4808-a842-2ce6fb292a9b",
+              "leftValue": "={{ !!$json.id }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "looseTypeValidation": true,
+        "options": {}
+      }
+    },
+    {
+      "id": "b10e8105-f790-4954-b153-bae4dd9b7eeb",
+      "name": "Nada a aprovar",
+      "type": "n8n-nodes-base.noOp",
+      "typeVersion": 1,
+      "position": [
+        1040,
+        300
+      ],
+      "parameters": {}
+    },
+    {
+      "id": "8935d053-eddf-4e66-9ed5-34c1c244d9d2",
+      "name": "Montar pedido de aprovação",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1040,
+        460
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "language": "javaScript",
+        "jsCode": "// ---- regras/classificar-erro.ts (gerado de TypeScript; não editar aqui) ----\nconst PADROES_SEGREDO = [\n    [/Bearer\\s+[A-Za-z0-9._\\-]+/gi, 'Bearer ***'],\n    [/(api[_-]?key|token|apikey|access_token|secret|password|senha)([\"'=:\\s]+)([^\\s\"'&,]+)/gi, '$1$2***'],\n    [/AIza[0-9A-Za-z_\\-]{20,}/g, 'AIza***'],\n    [/gsk_[0-9A-Za-z]{20,}/g, 'gsk_***'],\n    [/(ghp|github_pat)_[0-9A-Za-z_]{20,}/g, '$1_***'],\n    [/sk-[0-9A-Za-z\\-_]{16,}/g, 'sk-***'],\n    [/[A-Za-z0-9._%+\\-]+@[A-Za-z0-9.\\-]+\\.[A-Za-z]{2,}/g, '<email>'],\n    [/postgres(ql)?:\\/\\/[^\\s\"']+/gi, 'postgres://***'],\n    [/https:\\/\\/discord(app)?\\.com\\/api\\/webhooks\\/[^\\s\"']+/gi, 'https://discord.com/api/webhooks/***'],\n    [/\\b\\d{3}\\.\\d{3}\\.\\d{3}-\\d{2}\\b/g, '<cpf>'],\n];\nfunction redigir(texto) {\n    let t = String(texto ?? '');\n    for (const [re, sub] of PADROES_SEGREDO)\n        t = t.replace(re, sub);\n    return t.slice(0, 1500);\n}\nfunction classificar(mensagem) {\n    const m = mensagem.toLowerCase();\n    if (/\\b(401|403)\\b|unauthori[sz]ed|forbidden|invalid (api )?key|credential|permission|invalid_grant|token (has )?expired|api key not valid/.test(m))\n        return { causa: 'credencial', severidade: 'alta' };\n    if (/\\b402\\b|payment required|billing|insufficient (balance|funds)|quota exceeded for (the )?billing/.test(m))\n        return { causa: 'saldo', severidade: 'alta' };\n    if (/\\b429\\b|rate.?limit|too many requests|resource.?exhausted|quota/.test(m))\n        return { causa: 'limite', severidade: 'baixa' };\n    if (/timeout|timed out|etimedout|esockettimedout/.test(m))\n        return { causa: 'timeout', severidade: 'media' };\n    if (/econnrefused|enotfound|econnreset|\\b50[0-4]\\b|service unavailable|bad gateway|overloaded|socket hang up/.test(m))\n        return { causa: 'indisponibilidade', severidade: 'media' };\n    if (/validation|invalid|required|missing|cannot read prop|undefined|json|parse|schema|expected/.test(m))\n        return { causa: 'dados', severidade: 'media' };\n    return { causa: 'outro', severidade: 'media' };\n}\nfunction normalizarErro(entrada) {\n    const wf = entrada?.workflow ?? {};\n    const ex = entrada?.execution ?? {};\n    const gatilho = entrada?.trigger ?? {};\n    const erroBruto = ex.error ?? gatilho.error ?? {};\n    const mensagemBruta = [erroBruto.message, erroBruto.description].filter(Boolean).join(' · ') || 'Erro sem mensagem';\n    const mensagem = redigir(mensagemBruta);\n    const no = String(ex.lastNodeExecuted ?? erroBruto?.node?.name ?? 'desconhecido');\n    const { causa, severidade } = classificar(mensagemBruta);\n    return {\n        workflow: String(wf.name ?? 'desconhecido'),\n        workflow_id: String(wf.id ?? ''),\n        no,\n        mensagem,\n        execution_id: String(ex.id ?? ''),\n        url_execucao: String(ex.url ?? ''),\n        modo: String(ex.mode ?? (gatilho.mode ? 'trigger' : '')),\n        causa,\n        severidade,\n        base_assinatura: `${wf.name ?? ''}|${no}|${causa}|${mensagem.replace(/\\d+/g, '#').slice(0, 200)}`,\n    };\n}\nfunction textoAlerta(e, formato) {\n    const icone = e.severidade === 'alta' ? '🔴' : e.severidade === 'media' ? '🟠' : '🟡';\n    if (formato === 'telegram') {\n        return [\n            `${icone} <b>Falha em automação</b> (${e.severidade})`,\n            `<b>Workflow:</b> ${escaparHtml(e.workflow)}`,\n            `<b>Nó:</b> ${escaparHtml(e.no)}`,\n            `<b>Causa:</b> ${e.causa}`,\n            `<b>Mensagem:</b> ${escaparHtml(e.mensagem.slice(0, 500))}`,\n            e.ocorrencias && e.ocorrencias > 1 ? `<b>Ocorrências:</b> ${e.ocorrencias}` : '',\n            e.url_execucao ? `<a href=\"${e.url_execucao}\">Abrir execução</a>` : '',\n        ]\n            .filter(Boolean)\n            .join('\\n');\n    }\n    return [\n        `${icone} **Falha em automação** (${e.severidade})`,\n        `**Workflow:** ${e.workflow}`,\n        `**Nó:** ${e.no}`,\n        `**Causa:** ${e.causa}`,\n        `**Mensagem:** ${e.mensagem.slice(0, 500)}`,\n        e.ocorrencias && e.ocorrencias > 1 ? `**Ocorrências:** ${e.ocorrencias}` : '',\n        e.url_execucao ? `Execução: ${e.url_execucao}` : '',\n    ]\n        .filter(Boolean)\n        .join('\\n');\n}\nfunction escaparHtml(s) {\n    return String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');\n}\n\n// ---- regras/ops-ferramentas.ts (gerado de TypeScript; não editar aqui) ----\nconst SIGLAS_PERMITIDAS = ['F01', 'F06', 'F07', 'F07-SLA', 'AV-1', 'AV-1R', 'AV-2', 'AV-3', 'AV-4', 'DEMO', 'DEMO-EST'];\nconst LIMITES = { horasPadrao: 24, horasMax: 168, limitePadrao: 20, limiteMax: 50 };\nfunction siglaDe(nome) {\n    const m = String(nome ?? '').match(/^\\[([A-Za-z0-9-]+)\\]/);\n    return m ? m[1].toUpperCase() : '';\n}\nfunction inteiro(valor, padrao, min, max) {\n    const n = Number(valor);\n    if (valor === null || valor === undefined || valor === '' || !Number.isFinite(n))\n        return padrao;\n    return Math.min(max, Math.max(min, Math.round(n)));\n}\nconst texto = (v) => (v === null || v === undefined ? '' : String(v).trim());\nfunction resolverWorkflow(workflows, termo) {\n    const t = texto(termo);\n    if (!t)\n        return null;\n    const tl = t.toLowerCase();\n    return (workflows.find((w) => w.id === t) ??\n        workflows.find((w) => siglaDe(w.name) === t.toUpperCase().replace(/^\\[|\\]$/g, '')) ??\n        workflows.find((w) => w.name.toLowerCase() === tl) ??\n        workflows.find((w) => w.name.toLowerCase().includes(tl)) ??\n        null);\n}\nfunction duracaoMs(e) {\n    const a = Date.parse(String(e.startedAt ?? ''));\n    const b = Date.parse(String(e.stoppedAt ?? ''));\n    return Number.isFinite(a) && Number.isFinite(b) && b >= a ? b - a : null;\n}\nfunction percentil(valores, p) {\n    if (!valores.length)\n        return null;\n    const v = [...valores].sort((x, y) => x - y);\n    return v[Math.min(v.length - 1, Math.max(0, Math.ceil((p / 100) * v.length) - 1))];\n}\nfunction filtrar(execs, wf, horas, agora) {\n    const desde = agora - horas * 3600_000;\n    return execs.filter((e) => (!wf || e.workflowId === wf.id) && Date.parse(String(e.startedAt ?? '')) >= desde);\n}\nfunction erroDeFiltro(termo, wf) {\n    return texto(termo) && !wf ? `Workflow \"${texto(termo)}\" não encontrado. Use a sigla (ex.: F07) ou parte do nome.` : null;\n}\nfunction listarExecucoes(execs, workflows, args, agora) {\n    const wf = resolverWorkflow(workflows, args.workflow);\n    const erro = erroDeFiltro(args.workflow, wf);\n    if (erro)\n        return { erro };\n    const horas = inteiro(args.horas, LIMITES.horasPadrao, 1, LIMITES.horasMax);\n    const limite = inteiro(args.limite, LIMITES.limitePadrao, 1, LIMITES.limiteMax);\n    const status = texto(args.status).toLowerCase();\n    const nomes = new Map(workflows.map((w) => [w.id, w.name]));\n    const lista = filtrar(execs, wf, horas, agora)\n        .filter((e) => !status || e.status === status)\n        .sort((a, b) => Date.parse(String(b.startedAt)) - Date.parse(String(a.startedAt)));\n    return {\n        periodo_horas: horas,\n        filtro: { workflow: wf?.name ?? 'todos', status: status || 'todos' },\n        total: lista.length,\n        execucoes: lista.slice(0, limite).map((e) => ({\n            execution_id: String(e.id),\n            workflow: nomes.get(e.workflowId) ?? e.workflowId,\n            status: e.status,\n            inicio: e.startedAt ?? null,\n            duracao_ms: duracaoMs(e),\n            modo: e.mode ?? null,\n            reprocessamento_de: e.retryOf ?? null,\n        })),\n    };\n}\nfunction metricasWorkflow(execs, workflows, args, agora) {\n    const wf = resolverWorkflow(workflows, args.workflow);\n    const erro = erroDeFiltro(args.workflow, wf);\n    if (erro)\n        return { erro };\n    const horas = inteiro(args.horas, LIMITES.horasPadrao, 1, LIMITES.horasMax);\n    const grupos = new Map();\n    for (const e of filtrar(execs, wf, horas, agora)) {\n        if (!grupos.has(e.workflowId))\n            grupos.set(e.workflowId, []);\n        grupos.get(e.workflowId).push(e);\n    }\n    const nomes = new Map(workflows.map((w) => [w.id, w.name]));\n    const porWorkflow = [...grupos.entries()].map(([id, lista]) => {\n        const fim = lista.filter((e) => e.status === 'success' || e.status === 'error' || e.status === 'crashed');\n        const sucesso = lista.filter((e) => e.status === 'success').length;\n        const falhas = lista.filter((e) => e.status === 'error' || e.status === 'crashed');\n        const duracoes = fim.map(duracaoMs).filter((d) => d !== null);\n        const ultimaFalha = falhas.sort((a, b) => Date.parse(String(b.startedAt)) - Date.parse(String(a.startedAt)))[0];\n        return {\n            workflow: nomes.get(id) ?? id,\n            execucoes: lista.length,\n            sucesso,\n            erro: falhas.length,\n            em_andamento_ou_espera: lista.length - fim.length,\n            taxa_sucesso: fim.length ? Math.round((sucesso / fim.length) * 1000) / 10 : null,\n            duracao_p50_ms: percentil(duracoes, 50),\n            duracao_p95_ms: percentil(duracoes, 95),\n            ultima_falha: ultimaFalha ? { execution_id: String(ultimaFalha.id), inicio: ultimaFalha.startedAt ?? null } : null,\n        };\n    });\n    porWorkflow.sort((a, b) => b.erro - a.erro || b.execucoes - a.execucoes);\n    const total = porWorkflow.reduce((s, w) => s + w.execucoes, 0);\n    const erros = porWorkflow.reduce((s, w) => s + w.erro, 0);\n    const sucessos = porWorkflow.reduce((s, w) => s + w.sucesso, 0);\n    return {\n        periodo_horas: horas,\n        filtro: { workflow: wf?.name ?? 'todos' },\n        total_execucoes: total,\n        total_erros: erros,\n        taxa_sucesso_geral: sucessos + erros ? Math.round((sucessos / (sucessos + erros)) * 1000) / 10 : null,\n        por_workflow: porWorkflow,\n    };\n}\nfunction resumirExecucao(x) {\n    if (!x || !x.id)\n        return { erro: 'Execução não encontrada.' };\n    const rd = x.data?.resultData ?? {};\n    const nos = Object.entries(rd.runData ?? {}).map(([no, runs]) => {\n        const ultimo = runs[runs.length - 1] ?? {};\n        const saida = ultimo.data?.main?.[0];\n        return {\n            no,\n            status: ultimo.executionStatus ?? (ultimo.error ? 'error' : 'success'),\n            duracao_ms: ultimo.executionTime ?? null,\n            itens_saida: Array.isArray(saida) ? saida.length : null,\n            execucoes_do_no: runs.length,\n            erro: ultimo.error ? redigir([ultimo.error.message, ultimo.error.description].filter(Boolean).join(' · ')) : undefined,\n        };\n    });\n    const erroBruto = rd.error ? [rd.error.message, rd.error.description].filter(Boolean).join(' · ') : '';\n    const noErro = rd.error?.node?.name ?? nos.find((n) => n.status === 'error')?.no ?? null;\n    return {\n        execution_id: String(x.id),\n        workflow: x.workflowData?.name ?? x.workflowId,\n        workflow_id: x.workflowId,\n        status: x.status,\n        modo: x.mode ?? null,\n        inicio: x.startedAt ?? null,\n        fim: x.stoppedAt ?? null,\n        duracao_ms: duracaoMs(x),\n        reprocessamento_de: x.retryOf ?? null,\n        ultimo_no: rd.lastNodeExecuted ?? null,\n        erro: erroBruto ? { no: noErro, mensagem: redigir(erroBruto), ...classificar(erroBruto) } : null,\n        nos,\n    };\n}\nfunction formatarIncidentes(linhas, args) {\n    const lista = linhas.filter((l) => l && l.id !== undefined && l.id !== null);\n    return {\n        filtro: { texto: texto(args.texto) || null, causa: texto(args.causa) || null, workflow: texto(args.workflow) || null, dias: inteiro(args.dias, 30, 1, 365) },\n        total: lista.length,\n        incidentes: lista.map((l) => ({\n            incidente_id: String(l.id),\n            workflow: l.workflow,\n            no: l.no,\n            causa: l.causa,\n            severidade: l.severidade,\n            mensagem: redigir(String(l.mensagem ?? '')).slice(0, 300),\n            ocorrencias: Number(l.ocorrencias ?? 1),\n            primeira_em: l.primeira_em ?? l.criado_em ?? null,\n            ultima_em: l.ultima_em ?? null,\n            ultima_execucao_id: l.ultima_execucao_id ?? null,\n        })),\n    };\n}\nfunction checarAlvo(wf, termo) {\n    if (!wf)\n        return `Workflow \"${termo}\" não encontrado.`;\n    const sigla = siglaDe(wf.name);\n    if (!SIGLAS_PERMITIDAS.includes(sigla))\n        return `Ação não permitida em \"${wf.name}\": só os workflows monitorados (${SIGLAS_PERMITIDAS.join(', ')}) podem ser reprocessados ou desativados.`;\n    return null;\n}\nfunction checarMotivo(motivo) {\n    return texto(motivo).length < 10 ? 'Informe o motivo do pedido (mínimo 10 caracteres), citando a evidência.' : null;\n}\nfunction validarReprocessamento(exec, workflows, args) {\n    if (!exec || !exec.id)\n        return { ok: false, recusa: `Execução \"${texto(args.execution_id)}\" não encontrada.` };\n    const wf = workflows.find((w) => w.id === exec.workflowId) ?? { id: exec.workflowId, name: exec.workflowData?.name ?? '' };\n    const alvo = checarAlvo(wf, exec.workflowId);\n    if (alvo)\n        return { ok: false, recusa: alvo };\n    if (exec.status !== 'error' && exec.status !== 'crashed')\n        return { ok: false, recusa: `A execução ${exec.id} terminou com status \"${exec.status}\"; só execuções com erro podem ser reprocessadas.` };\n    if (exec.retrySuccessId)\n        return { ok: false, recusa: `A execução ${exec.id} já foi reprocessada com sucesso (execução ${exec.retrySuccessId}).` };\n    const motivo = checarMotivo(args.motivo);\n    if (motivo)\n        return { ok: false, recusa: motivo };\n    return {\n        ok: true,\n        pedido: {\n            acao: 'reprocessar_execucao',\n            alvo_workflow_id: wf.id,\n            alvo_workflow: wf.name,\n            alvo_execucao_id: String(exec.id),\n            motivo: redigir(texto(args.motivo)).slice(0, 500),\n            incidente_id: texto(args.incidente_id) || null,\n        },\n    };\n}\nfunction validarDesativacao(workflows, args) {\n    const termo = texto(args.workflow);\n    const wf = resolverWorkflow(workflows, termo);\n    const alvo = checarAlvo(wf, termo);\n    if (alvo)\n        return { ok: false, recusa: alvo };\n    if (wf.active === false)\n        return { ok: false, recusa: `O workflow \"${wf.name}\" já está desativado.` };\n    const motivo = checarMotivo(args.motivo);\n    if (motivo)\n        return { ok: false, recusa: motivo };\n    return {\n        ok: true,\n        pedido: {\n            acao: 'desativar_workflow',\n            alvo_workflow_id: wf.id,\n            alvo_workflow: wf.name,\n            alvo_execucao_id: null,\n            motivo: redigir(texto(args.motivo)).slice(0, 500),\n            incidente_id: texto(args.incidente_id) || null,\n        },\n    };\n}\nfunction consolidarStatus(checagens) {\n    const fora = checagens.filter((c) => !c.ok).map((c) => c.servico);\n    return {\n        todos_ok: fora.length === 0,\n        fora_do_ar: fora,\n        servicos: checagens.map((c) => ({ ...c, detalhe: c.detalhe ? redigir(c.detalhe).slice(0, 200) : undefined })),\n    };\n}\n\n// ---- regras/aprovacao.ts (gerado de TypeScript; não editar aqui) ----\nconst ESPERA_APROVACAO_HORAS = 4;\nfunction escaparMarkdown(t) {\n    return String(t ?? '').replace(/([_*`\\[])/g, '\\\\$1');\n}\nconst NOME_ACAO = { reprocessar_execucao: 'Reprocessar execução', desativar_workflow: 'Desativar workflow' };\nfunction textoAprovacao(p) {\n    const alvo = p.acao === 'reprocessar_execucao' ? `${p.alvo_workflow} · execução ${p.alvo_execucao_id}` : p.alvo_workflow;\n    const linhas = [\n        `🛂 *Aprovação necessária · pedido #${escaparMarkdown(p.id)}*`,\n        `*Ação:* ${escaparMarkdown(NOME_ACAO[p.acao] ?? p.acao)}`,\n        `*Alvo:* ${escaparMarkdown(alvo)}`,\n        `*Motivo:* ${escaparMarkdown(redigir(String(p.motivo ?? '')).slice(0, 500))}`,\n        `*Solicitante:* ${escaparMarkdown(p.solicitante ?? 'agente')}${p.incidente_id ? ` · incidente #${escaparMarkdown(p.incidente_id)}` : ''}`,\n        '',\n        `Nada foi executado. Expira em ${ESPERA_APROVACAO_HORAS} h sem resposta.`,\n    ];\n    return linhas.join('\\n');\n}\nfunction decisaoDe(saida) {\n    const d = saida?.data ?? {};\n    const r = d.responder ?? {};\n    const aprovador = r.username ? `@${r.username}` : r.firstName || r.first_name || (r.id != null ? String(r.id) : null);\n    if (d.approved === true)\n        return { status: 'aprovada', aprovador: aprovador ?? 'link' };\n    if (d.approved === false)\n        return { status: 'recusada', aprovador: aprovador ?? 'link' };\n    return { status: 'expirada', aprovador: null };\n}\nfunction revalidar(p, workflowAtual, execucao) {\n    const sigla = siglaDe(workflowAtual?.name ?? p.alvo_workflow);\n    if (!SIGLAS_PERMITIDAS.includes(sigla))\n        return { ok: false, motivo: `Workflow \"${p.alvo_workflow}\" fora da lista permitida.` };\n    if (p.acao === 'desativar_workflow') {\n        if (!workflowAtual)\n            return { ok: false, motivo: 'Workflow não encontrado.' };\n        if (workflowAtual.active === false)\n            return { ok: false, motivo: 'O workflow já estava desativado.' };\n        return { ok: true };\n    }\n    if (p.acao === 'reprocessar_execucao') {\n        if (!execucao?.id)\n            return { ok: false, motivo: `Execução ${p.alvo_execucao_id} não encontrada.` };\n        if (String(execucao.workflowId) !== String(p.alvo_workflow_id))\n            return { ok: false, motivo: 'A execução não pertence ao workflow do pedido.' };\n        if (execucao.status !== 'error' && execucao.status !== 'crashed')\n            return { ok: false, motivo: `A execução terminou com status \"${execucao.status}\".` };\n        if (execucao.retrySuccessId)\n            return { ok: false, motivo: `Já reprocessada com sucesso (execução ${execucao.retrySuccessId}).` };\n        return { ok: true };\n    }\n    return { ok: false, motivo: `Ação desconhecida: ${p.acao}.` };\n}\nfunction resultadoDesativacao(resp) {\n    if (resp?.statusCode === 200 && resp.body?.active === false)\n        return { status: 'executada', resultado: 'Workflow desativado.' };\n    return { status: 'falhou', resultado: `Falha ao desativar (HTTP ${resp?.statusCode ?? '?'}): ${redigir(JSON.stringify(resp?.body ?? resp?.error ?? '')).slice(0, 300)}` };\n}\nfunction resultadoReprocessamento(respRetry, nova) {\n    if (respRetry?.statusCode !== 200 || !respRetry.body?.id)\n        return { status: 'falhou', resultado: `Falha ao reprocessar (HTTP ${respRetry?.statusCode ?? '?'}): ${redigir(JSON.stringify(respRetry?.body ?? '')).slice(0, 300)}`, execucao_nova: null };\n    const id = String(respRetry.body.id);\n    const st = nova?.status ?? respRetry.body.status ?? 'desconhecido';\n    if (st === 'success')\n        return { status: 'executada', resultado: `Reprocessada com sucesso: execução ${id}.`, execucao_nova: id };\n    if (st === 'running' || st === 'waiting' || st === 'new')\n        return { status: 'executada', resultado: `Reprocessamento iniciado: execução ${id} (status ${st}).`, execucao_nova: id };\n    return { status: 'falhou', resultado: `O reprocessamento rodou, mas a execução ${id} terminou com status \"${st}\". A causa ainda não foi resolvida.`, execucao_nova: id };\n}\nfunction textoResultado(p, status, resultado, aprovador) {\n    const esc = (t) => String(t ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');\n    const icone = { executada: '✅', falhou: '⚠️', recusada: '❌', expirada: '⌛' };\n    const rotulo = { executada: 'executado', falhou: 'falhou', recusada: 'recusado', expirada: 'expirou sem resposta' };\n    return `${icone[status] ?? '•'} <b>Pedido #${esc(p.id)}</b> ${rotulo[status] ?? esc(status)} · ${esc(NOME_ACAO[p.acao] ?? p.acao)} em ${esc(p.alvo_workflow)}${aprovador ? `\\n<b>Decisão:</b> ${esc(aprovador)}` : ''}\\n${esc(resultado)}`;\n}\nconst LIMIAR_RECORRENCIA = 3;\nfunction deveDiagnosticar(workflow, deveAlertar, incidenteId, ocorrencias) {\n    if (incidenteId === null || incidenteId === undefined || incidenteId === '')\n        return false;\n    if (deveAlertar === false && Number(ocorrencias) !== LIMIAR_RECORRENCIA)\n        return false;\n    return !/^\\[(S\\d{2}(-[A-Z]+)?|SUB|F14-?[AB]?|SPIKE)\\]/i.test(String(workflow ?? ''));\n}\n\n// ---- entrada ----\n\nreturn [{ json: { texto: textoAprovacao($input.first().json) } }];"
+      }
+    },
+    {
+      "id": "0b2c83cc-4107-48f5-94ae-a684f7668c02",
+      "name": "Pedir aprovação no Telegram",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        1300,
+        300
+      ],
+      "parameters": {
+        "resource": "message",
+        "operation": "sendAndWait",
+        "chatId": "@@CFG:TELEGRAM_CHAT_ID",
+        "message": "={{ $json.texto }}",
+        "responseType": "approval",
+        "approvalOptions": {
+          "values": {
+            "approvalType": "double",
+            "approveLabel": "✅ Aprovar",
+            "disapproveLabel": "❌ Recusar"
+          }
+        },
+        "chatApproval": true,
+        "approverIds": "@@CFG:TELEGRAM_CHAT_ID",
+        "unauthorizedReplyText": "Você não está autorizado a decidir este pedido.",
+        "postDecisionBehavior": "showOutcome",
+        "options": {
+          "appendAttribution": false,
+          "limitWaitTime": {
+            "values": {
+              "limitType": "afterTimeInterval",
+              "resumeAmount": 4,
+              "resumeUnit": "hours"
+            }
+          }
+        }
+      },
+      "credentials": {
+        "telegramApi": {
+          "id": "@@CRED:telegram",
+          "name": "Telegram Bot"
+        }
+      },
+      "webhookId": "f2fb98d5-a59a-4ba1-ba16-59fc9ce2e95d",
+      "retryOnFail": true,
+      "maxTries": 2,
+      "waitBetweenTries": 3000
+    },
+    {
+      "id": "a355db4b-b3b1-4400-8ef4-979f6e72f24f",
+      "name": "Decisão",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1560,
+        300
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "language": "javaScript",
+        "jsCode": "// ---- regras/classificar-erro.ts (gerado de TypeScript; não editar aqui) ----\nconst PADROES_SEGREDO = [\n    [/Bearer\\s+[A-Za-z0-9._\\-]+/gi, 'Bearer ***'],\n    [/(api[_-]?key|token|apikey|access_token|secret|password|senha)([\"'=:\\s]+)([^\\s\"'&,]+)/gi, '$1$2***'],\n    [/AIza[0-9A-Za-z_\\-]{20,}/g, 'AIza***'],\n    [/gsk_[0-9A-Za-z]{20,}/g, 'gsk_***'],\n    [/(ghp|github_pat)_[0-9A-Za-z_]{20,}/g, '$1_***'],\n    [/sk-[0-9A-Za-z\\-_]{16,}/g, 'sk-***'],\n    [/[A-Za-z0-9._%+\\-]+@[A-Za-z0-9.\\-]+\\.[A-Za-z]{2,}/g, '<email>'],\n    [/postgres(ql)?:\\/\\/[^\\s\"']+/gi, 'postgres://***'],\n    [/https:\\/\\/discord(app)?\\.com\\/api\\/webhooks\\/[^\\s\"']+/gi, 'https://discord.com/api/webhooks/***'],\n    [/\\b\\d{3}\\.\\d{3}\\.\\d{3}-\\d{2}\\b/g, '<cpf>'],\n];\nfunction redigir(texto) {\n    let t = String(texto ?? '');\n    for (const [re, sub] of PADROES_SEGREDO)\n        t = t.replace(re, sub);\n    return t.slice(0, 1500);\n}\nfunction classificar(mensagem) {\n    const m = mensagem.toLowerCase();\n    if (/\\b(401|403)\\b|unauthori[sz]ed|forbidden|invalid (api )?key|credential|permission|invalid_grant|token (has )?expired|api key not valid/.test(m))\n        return { causa: 'credencial', severidade: 'alta' };\n    if (/\\b402\\b|payment required|billing|insufficient (balance|funds)|quota exceeded for (the )?billing/.test(m))\n        return { causa: 'saldo', severidade: 'alta' };\n    if (/\\b429\\b|rate.?limit|too many requests|resource.?exhausted|quota/.test(m))\n        return { causa: 'limite', severidade: 'baixa' };\n    if (/timeout|timed out|etimedout|esockettimedout/.test(m))\n        return { causa: 'timeout', severidade: 'media' };\n    if (/econnrefused|enotfound|econnreset|\\b50[0-4]\\b|service unavailable|bad gateway|overloaded|socket hang up/.test(m))\n        return { causa: 'indisponibilidade', severidade: 'media' };\n    if (/validation|invalid|required|missing|cannot read prop|undefined|json|parse|schema|expected/.test(m))\n        return { causa: 'dados', severidade: 'media' };\n    return { causa: 'outro', severidade: 'media' };\n}\nfunction normalizarErro(entrada) {\n    const wf = entrada?.workflow ?? {};\n    const ex = entrada?.execution ?? {};\n    const gatilho = entrada?.trigger ?? {};\n    const erroBruto = ex.error ?? gatilho.error ?? {};\n    const mensagemBruta = [erroBruto.message, erroBruto.description].filter(Boolean).join(' · ') || 'Erro sem mensagem';\n    const mensagem = redigir(mensagemBruta);\n    const no = String(ex.lastNodeExecuted ?? erroBruto?.node?.name ?? 'desconhecido');\n    const { causa, severidade } = classificar(mensagemBruta);\n    return {\n        workflow: String(wf.name ?? 'desconhecido'),\n        workflow_id: String(wf.id ?? ''),\n        no,\n        mensagem,\n        execution_id: String(ex.id ?? ''),\n        url_execucao: String(ex.url ?? ''),\n        modo: String(ex.mode ?? (gatilho.mode ? 'trigger' : '')),\n        causa,\n        severidade,\n        base_assinatura: `${wf.name ?? ''}|${no}|${causa}|${mensagem.replace(/\\d+/g, '#').slice(0, 200)}`,\n    };\n}\nfunction textoAlerta(e, formato) {\n    const icone = e.severidade === 'alta' ? '🔴' : e.severidade === 'media' ? '🟠' : '🟡';\n    if (formato === 'telegram') {\n        return [\n            `${icone} <b>Falha em automação</b> (${e.severidade})`,\n            `<b>Workflow:</b> ${escaparHtml(e.workflow)}`,\n            `<b>Nó:</b> ${escaparHtml(e.no)}`,\n            `<b>Causa:</b> ${e.causa}`,\n            `<b>Mensagem:</b> ${escaparHtml(e.mensagem.slice(0, 500))}`,\n            e.ocorrencias && e.ocorrencias > 1 ? `<b>Ocorrências:</b> ${e.ocorrencias}` : '',\n            e.url_execucao ? `<a href=\"${e.url_execucao}\">Abrir execução</a>` : '',\n        ]\n            .filter(Boolean)\n            .join('\\n');\n    }\n    return [\n        `${icone} **Falha em automação** (${e.severidade})`,\n        `**Workflow:** ${e.workflow}`,\n        `**Nó:** ${e.no}`,\n        `**Causa:** ${e.causa}`,\n        `**Mensagem:** ${e.mensagem.slice(0, 500)}`,\n        e.ocorrencias && e.ocorrencias > 1 ? `**Ocorrências:** ${e.ocorrencias}` : '',\n        e.url_execucao ? `Execução: ${e.url_execucao}` : '',\n    ]\n        .filter(Boolean)\n        .join('\\n');\n}\nfunction escaparHtml(s) {\n    return String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');\n}\n\n// ---- regras/ops-ferramentas.ts (gerado de TypeScript; não editar aqui) ----\nconst SIGLAS_PERMITIDAS = ['F01', 'F06', 'F07', 'F07-SLA', 'AV-1', 'AV-1R', 'AV-2', 'AV-3', 'AV-4', 'DEMO', 'DEMO-EST'];\nconst LIMITES = { horasPadrao: 24, horasMax: 168, limitePadrao: 20, limiteMax: 50 };\nfunction siglaDe(nome) {\n    const m = String(nome ?? '').match(/^\\[([A-Za-z0-9-]+)\\]/);\n    return m ? m[1].toUpperCase() : '';\n}\nfunction inteiro(valor, padrao, min, max) {\n    const n = Number(valor);\n    if (valor === null || valor === undefined || valor === '' || !Number.isFinite(n))\n        return padrao;\n    return Math.min(max, Math.max(min, Math.round(n)));\n}\nconst texto = (v) => (v === null || v === undefined ? '' : String(v).trim());\nfunction resolverWorkflow(workflows, termo) {\n    const t = texto(termo);\n    if (!t)\n        return null;\n    const tl = t.toLowerCase();\n    return (workflows.find((w) => w.id === t) ??\n        workflows.find((w) => siglaDe(w.name) === t.toUpperCase().replace(/^\\[|\\]$/g, '')) ??\n        workflows.find((w) => w.name.toLowerCase() === tl) ??\n        workflows.find((w) => w.name.toLowerCase().includes(tl)) ??\n        null);\n}\nfunction duracaoMs(e) {\n    const a = Date.parse(String(e.startedAt ?? ''));\n    const b = Date.parse(String(e.stoppedAt ?? ''));\n    return Number.isFinite(a) && Number.isFinite(b) && b >= a ? b - a : null;\n}\nfunction percentil(valores, p) {\n    if (!valores.length)\n        return null;\n    const v = [...valores].sort((x, y) => x - y);\n    return v[Math.min(v.length - 1, Math.max(0, Math.ceil((p / 100) * v.length) - 1))];\n}\nfunction filtrar(execs, wf, horas, agora) {\n    const desde = agora - horas * 3600_000;\n    return execs.filter((e) => (!wf || e.workflowId === wf.id) && Date.parse(String(e.startedAt ?? '')) >= desde);\n}\nfunction erroDeFiltro(termo, wf) {\n    return texto(termo) && !wf ? `Workflow \"${texto(termo)}\" não encontrado. Use a sigla (ex.: F07) ou parte do nome.` : null;\n}\nfunction listarExecucoes(execs, workflows, args, agora) {\n    const wf = resolverWorkflow(workflows, args.workflow);\n    const erro = erroDeFiltro(args.workflow, wf);\n    if (erro)\n        return { erro };\n    const horas = inteiro(args.horas, LIMITES.horasPadrao, 1, LIMITES.horasMax);\n    const limite = inteiro(args.limite, LIMITES.limitePadrao, 1, LIMITES.limiteMax);\n    const status = texto(args.status).toLowerCase();\n    const nomes = new Map(workflows.map((w) => [w.id, w.name]));\n    const lista = filtrar(execs, wf, horas, agora)\n        .filter((e) => !status || e.status === status)\n        .sort((a, b) => Date.parse(String(b.startedAt)) - Date.parse(String(a.startedAt)));\n    return {\n        periodo_horas: horas,\n        filtro: { workflow: wf?.name ?? 'todos', status: status || 'todos' },\n        total: lista.length,\n        execucoes: lista.slice(0, limite).map((e) => ({\n            execution_id: String(e.id),\n            workflow: nomes.get(e.workflowId) ?? e.workflowId,\n            status: e.status,\n            inicio: e.startedAt ?? null,\n            duracao_ms: duracaoMs(e),\n            modo: e.mode ?? null,\n            reprocessamento_de: e.retryOf ?? null,\n        })),\n    };\n}\nfunction metricasWorkflow(execs, workflows, args, agora) {\n    const wf = resolverWorkflow(workflows, args.workflow);\n    const erro = erroDeFiltro(args.workflow, wf);\n    if (erro)\n        return { erro };\n    const horas = inteiro(args.horas, LIMITES.horasPadrao, 1, LIMITES.horasMax);\n    const grupos = new Map();\n    for (const e of filtrar(execs, wf, horas, agora)) {\n        if (!grupos.has(e.workflowId))\n            grupos.set(e.workflowId, []);\n        grupos.get(e.workflowId).push(e);\n    }\n    const nomes = new Map(workflows.map((w) => [w.id, w.name]));\n    const porWorkflow = [...grupos.entries()].map(([id, lista]) => {\n        const fim = lista.filter((e) => e.status === 'success' || e.status === 'error' || e.status === 'crashed');\n        const sucesso = lista.filter((e) => e.status === 'success').length;\n        const falhas = lista.filter((e) => e.status === 'error' || e.status === 'crashed');\n        const duracoes = fim.map(duracaoMs).filter((d) => d !== null);\n        const ultimaFalha = falhas.sort((a, b) => Date.parse(String(b.startedAt)) - Date.parse(String(a.startedAt)))[0];\n        return {\n            workflow: nomes.get(id) ?? id,\n            execucoes: lista.length,\n            sucesso,\n            erro: falhas.length,\n            em_andamento_ou_espera: lista.length - fim.length,\n            taxa_sucesso: fim.length ? Math.round((sucesso / fim.length) * 1000) / 10 : null,\n            duracao_p50_ms: percentil(duracoes, 50),\n            duracao_p95_ms: percentil(duracoes, 95),\n            ultima_falha: ultimaFalha ? { execution_id: String(ultimaFalha.id), inicio: ultimaFalha.startedAt ?? null } : null,\n        };\n    });\n    porWorkflow.sort((a, b) => b.erro - a.erro || b.execucoes - a.execucoes);\n    const total = porWorkflow.reduce((s, w) => s + w.execucoes, 0);\n    const erros = porWorkflow.reduce((s, w) => s + w.erro, 0);\n    const sucessos = porWorkflow.reduce((s, w) => s + w.sucesso, 0);\n    return {\n        periodo_horas: horas,\n        filtro: { workflow: wf?.name ?? 'todos' },\n        total_execucoes: total,\n        total_erros: erros,\n        taxa_sucesso_geral: sucessos + erros ? Math.round((sucessos / (sucessos + erros)) * 1000) / 10 : null,\n        por_workflow: porWorkflow,\n    };\n}\nfunction resumirExecucao(x) {\n    if (!x || !x.id)\n        return { erro: 'Execução não encontrada.' };\n    const rd = x.data?.resultData ?? {};\n    const nos = Object.entries(rd.runData ?? {}).map(([no, runs]) => {\n        const ultimo = runs[runs.length - 1] ?? {};\n        const saida = ultimo.data?.main?.[0];\n        return {\n            no,\n            status: ultimo.executionStatus ?? (ultimo.error ? 'error' : 'success'),\n            duracao_ms: ultimo.executionTime ?? null,\n            itens_saida: Array.isArray(saida) ? saida.length : null,\n            execucoes_do_no: runs.length,\n            erro: ultimo.error ? redigir([ultimo.error.message, ultimo.error.description].filter(Boolean).join(' · ')) : undefined,\n        };\n    });\n    const erroBruto = rd.error ? [rd.error.message, rd.error.description].filter(Boolean).join(' · ') : '';\n    const noErro = rd.error?.node?.name ?? nos.find((n) => n.status === 'error')?.no ?? null;\n    return {\n        execution_id: String(x.id),\n        workflow: x.workflowData?.name ?? x.workflowId,\n        workflow_id: x.workflowId,\n        status: x.status,\n        modo: x.mode ?? null,\n        inicio: x.startedAt ?? null,\n        fim: x.stoppedAt ?? null,\n        duracao_ms: duracaoMs(x),\n        reprocessamento_de: x.retryOf ?? null,\n        ultimo_no: rd.lastNodeExecuted ?? null,\n        erro: erroBruto ? { no: noErro, mensagem: redigir(erroBruto), ...classificar(erroBruto) } : null,\n        nos,\n    };\n}\nfunction formatarIncidentes(linhas, args) {\n    const lista = linhas.filter((l) => l && l.id !== undefined && l.id !== null);\n    return {\n        filtro: { texto: texto(args.texto) || null, causa: texto(args.causa) || null, workflow: texto(args.workflow) || null, dias: inteiro(args.dias, 30, 1, 365) },\n        total: lista.length,\n        incidentes: lista.map((l) => ({\n            incidente_id: String(l.id),\n            workflow: l.workflow,\n            no: l.no,\n            causa: l.causa,\n            severidade: l.severidade,\n            mensagem: redigir(String(l.mensagem ?? '')).slice(0, 300),\n            ocorrencias: Number(l.ocorrencias ?? 1),\n            primeira_em: l.primeira_em ?? l.criado_em ?? null,\n            ultima_em: l.ultima_em ?? null,\n            ultima_execucao_id: l.ultima_execucao_id ?? null,\n        })),\n    };\n}\nfunction checarAlvo(wf, termo) {\n    if (!wf)\n        return `Workflow \"${termo}\" não encontrado.`;\n    const sigla = siglaDe(wf.name);\n    if (!SIGLAS_PERMITIDAS.includes(sigla))\n        return `Ação não permitida em \"${wf.name}\": só os workflows monitorados (${SIGLAS_PERMITIDAS.join(', ')}) podem ser reprocessados ou desativados.`;\n    return null;\n}\nfunction checarMotivo(motivo) {\n    return texto(motivo).length < 10 ? 'Informe o motivo do pedido (mínimo 10 caracteres), citando a evidência.' : null;\n}\nfunction validarReprocessamento(exec, workflows, args) {\n    if (!exec || !exec.id)\n        return { ok: false, recusa: `Execução \"${texto(args.execution_id)}\" não encontrada.` };\n    const wf = workflows.find((w) => w.id === exec.workflowId) ?? { id: exec.workflowId, name: exec.workflowData?.name ?? '' };\n    const alvo = checarAlvo(wf, exec.workflowId);\n    if (alvo)\n        return { ok: false, recusa: alvo };\n    if (exec.status !== 'error' && exec.status !== 'crashed')\n        return { ok: false, recusa: `A execução ${exec.id} terminou com status \"${exec.status}\"; só execuções com erro podem ser reprocessadas.` };\n    if (exec.retrySuccessId)\n        return { ok: false, recusa: `A execução ${exec.id} já foi reprocessada com sucesso (execução ${exec.retrySuccessId}).` };\n    const motivo = checarMotivo(args.motivo);\n    if (motivo)\n        return { ok: false, recusa: motivo };\n    return {\n        ok: true,\n        pedido: {\n            acao: 'reprocessar_execucao',\n            alvo_workflow_id: wf.id,\n            alvo_workflow: wf.name,\n            alvo_execucao_id: String(exec.id),\n            motivo: redigir(texto(args.motivo)).slice(0, 500),\n            incidente_id: texto(args.incidente_id) || null,\n        },\n    };\n}\nfunction validarDesativacao(workflows, args) {\n    const termo = texto(args.workflow);\n    const wf = resolverWorkflow(workflows, termo);\n    const alvo = checarAlvo(wf, termo);\n    if (alvo)\n        return { ok: false, recusa: alvo };\n    if (wf.active === false)\n        return { ok: false, recusa: `O workflow \"${wf.name}\" já está desativado.` };\n    const motivo = checarMotivo(args.motivo);\n    if (motivo)\n        return { ok: false, recusa: motivo };\n    return {\n        ok: true,\n        pedido: {\n            acao: 'desativar_workflow',\n            alvo_workflow_id: wf.id,\n            alvo_workflow: wf.name,\n            alvo_execucao_id: null,\n            motivo: redigir(texto(args.motivo)).slice(0, 500),\n            incidente_id: texto(args.incidente_id) || null,\n        },\n    };\n}\nfunction consolidarStatus(checagens) {\n    const fora = checagens.filter((c) => !c.ok).map((c) => c.servico);\n    return {\n        todos_ok: fora.length === 0,\n        fora_do_ar: fora,\n        servicos: checagens.map((c) => ({ ...c, detalhe: c.detalhe ? redigir(c.detalhe).slice(0, 200) : undefined })),\n    };\n}\n\n// ---- regras/aprovacao.ts (gerado de TypeScript; não editar aqui) ----\nconst ESPERA_APROVACAO_HORAS = 4;\nfunction escaparMarkdown(t) {\n    return String(t ?? '').replace(/([_*`\\[])/g, '\\\\$1');\n}\nconst NOME_ACAO = { reprocessar_execucao: 'Reprocessar execução', desativar_workflow: 'Desativar workflow' };\nfunction textoAprovacao(p) {\n    const alvo = p.acao === 'reprocessar_execucao' ? `${p.alvo_workflow} · execução ${p.alvo_execucao_id}` : p.alvo_workflow;\n    const linhas = [\n        `🛂 *Aprovação necessária · pedido #${escaparMarkdown(p.id)}*`,\n        `*Ação:* ${escaparMarkdown(NOME_ACAO[p.acao] ?? p.acao)}`,\n        `*Alvo:* ${escaparMarkdown(alvo)}`,\n        `*Motivo:* ${escaparMarkdown(redigir(String(p.motivo ?? '')).slice(0, 500))}`,\n        `*Solicitante:* ${escaparMarkdown(p.solicitante ?? 'agente')}${p.incidente_id ? ` · incidente #${escaparMarkdown(p.incidente_id)}` : ''}`,\n        '',\n        `Nada foi executado. Expira em ${ESPERA_APROVACAO_HORAS} h sem resposta.`,\n    ];\n    return linhas.join('\\n');\n}\nfunction decisaoDe(saida) {\n    const d = saida?.data ?? {};\n    const r = d.responder ?? {};\n    const aprovador = r.username ? `@${r.username}` : r.firstName || r.first_name || (r.id != null ? String(r.id) : null);\n    if (d.approved === true)\n        return { status: 'aprovada', aprovador: aprovador ?? 'link' };\n    if (d.approved === false)\n        return { status: 'recusada', aprovador: aprovador ?? 'link' };\n    return { status: 'expirada', aprovador: null };\n}\nfunction revalidar(p, workflowAtual, execucao) {\n    const sigla = siglaDe(workflowAtual?.name ?? p.alvo_workflow);\n    if (!SIGLAS_PERMITIDAS.includes(sigla))\n        return { ok: false, motivo: `Workflow \"${p.alvo_workflow}\" fora da lista permitida.` };\n    if (p.acao === 'desativar_workflow') {\n        if (!workflowAtual)\n            return { ok: false, motivo: 'Workflow não encontrado.' };\n        if (workflowAtual.active === false)\n            return { ok: false, motivo: 'O workflow já estava desativado.' };\n        return { ok: true };\n    }\n    if (p.acao === 'reprocessar_execucao') {\n        if (!execucao?.id)\n            return { ok: false, motivo: `Execução ${p.alvo_execucao_id} não encontrada.` };\n        if (String(execucao.workflowId) !== String(p.alvo_workflow_id))\n            return { ok: false, motivo: 'A execução não pertence ao workflow do pedido.' };\n        if (execucao.status !== 'error' && execucao.status !== 'crashed')\n            return { ok: false, motivo: `A execução terminou com status \"${execucao.status}\".` };\n        if (execucao.retrySuccessId)\n            return { ok: false, motivo: `Já reprocessada com sucesso (execução ${execucao.retrySuccessId}).` };\n        return { ok: true };\n    }\n    return { ok: false, motivo: `Ação desconhecida: ${p.acao}.` };\n}\nfunction resultadoDesativacao(resp) {\n    if (resp?.statusCode === 200 && resp.body?.active === false)\n        return { status: 'executada', resultado: 'Workflow desativado.' };\n    return { status: 'falhou', resultado: `Falha ao desativar (HTTP ${resp?.statusCode ?? '?'}): ${redigir(JSON.stringify(resp?.body ?? resp?.error ?? '')).slice(0, 300)}` };\n}\nfunction resultadoReprocessamento(respRetry, nova) {\n    if (respRetry?.statusCode !== 200 || !respRetry.body?.id)\n        return { status: 'falhou', resultado: `Falha ao reprocessar (HTTP ${respRetry?.statusCode ?? '?'}): ${redigir(JSON.stringify(respRetry?.body ?? '')).slice(0, 300)}`, execucao_nova: null };\n    const id = String(respRetry.body.id);\n    const st = nova?.status ?? respRetry.body.status ?? 'desconhecido';\n    if (st === 'success')\n        return { status: 'executada', resultado: `Reprocessada com sucesso: execução ${id}.`, execucao_nova: id };\n    if (st === 'running' || st === 'waiting' || st === 'new')\n        return { status: 'executada', resultado: `Reprocessamento iniciado: execução ${id} (status ${st}).`, execucao_nova: id };\n    return { status: 'falhou', resultado: `O reprocessamento rodou, mas a execução ${id} terminou com status \"${st}\". A causa ainda não foi resolvida.`, execucao_nova: id };\n}\nfunction textoResultado(p, status, resultado, aprovador) {\n    const esc = (t) => String(t ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');\n    const icone = { executada: '✅', falhou: '⚠️', recusada: '❌', expirada: '⌛' };\n    const rotulo = { executada: 'executado', falhou: 'falhou', recusada: 'recusado', expirada: 'expirou sem resposta' };\n    return `${icone[status] ?? '•'} <b>Pedido #${esc(p.id)}</b> ${rotulo[status] ?? esc(status)} · ${esc(NOME_ACAO[p.acao] ?? p.acao)} em ${esc(p.alvo_workflow)}${aprovador ? `\\n<b>Decisão:</b> ${esc(aprovador)}` : ''}\\n${esc(resultado)}`;\n}\nconst LIMIAR_RECORRENCIA = 3;\nfunction deveDiagnosticar(workflow, deveAlertar, incidenteId, ocorrencias) {\n    if (incidenteId === null || incidenteId === undefined || incidenteId === '')\n        return false;\n    if (deveAlertar === false && Number(ocorrencias) !== LIMIAR_RECORRENCIA)\n        return false;\n    return !/^\\[(S\\d{2}(-[A-Z]+)?|SUB|F14-?[AB]?|SPIKE)\\]/i.test(String(workflow ?? ''));\n}\n\n// ---- entrada ----\n\nreturn [{ json: { ...decisaoDe($input.first().json), pedido: $('Carregar pedido').first().json } }];"
+      }
+    },
+    {
+      "id": "76c919ff-2328-4d5e-a21e-aa978d01bc9e",
+      "name": "Registrar decisão",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        1820,
+        300
+      ],
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "update acoes_aprovacao set status = $2, aprovador = $3, decidido_em = now() where id::text = $1 and status = 'pendente' returning id;",
+        "options": {
+          "queryReplacement": "={{ [ $json.pedido.id, $json.status, $json.aprovador ] }}"
+        }
+      },
+      "credentials": {
+        "postgres": {
+          "id": "@@CRED:supabase",
+          "name": "Supabase Postgres"
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 3000,
+      "alwaysOutputData": true
+    },
+    {
+      "id": "f7c8bf1f-d06a-4f90-9e8c-cc7c280255ed",
+      "name": "Decisão registrada agora?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.3,
+      "position": [
+        2080,
+        300
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": false,
+            "leftValue": "",
+            "typeValidation": "loose"
+          },
+          "conditions": [
+            {
+              "id": "bc1d28c6-96c2-4809-8ce1-16889085b70e",
+              "leftValue": "={{ !!$json.id }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "looseTypeValidation": true,
+        "options": {}
+      }
+    },
+    {
+      "id": "30676924-e7bb-41cb-98fc-925174dc6d7c",
+      "name": "Já decidido em outra execução",
+      "type": "n8n-nodes-base.noOp",
+      "typeVersion": 1,
+      "position": [
+        2340,
+        300
+      ],
+      "parameters": {}
+    },
+    {
+      "id": "c27bf277-a96d-484c-a107-c37813434c4d",
+      "name": "Qual decisão?",
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3.4,
+      "position": [
+        2340,
+        460
+      ],
+      "parameters": {
+        "mode": "rules",
+        "rules": {
+          "values": [
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": false,
+                  "leftValue": "",
+                  "typeValidation": "loose"
+                },
+                "conditions": [
+                  {
+                    "id": "e07b54ae-2283-4d51-b6aa-683c266bd0a6",
+                    "leftValue": "={{ $('Decisão').first().json.status }}",
+                    "rightValue": "aprovada",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "aprovada"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": false,
+                  "leftValue": "",
+                  "typeValidation": "loose"
+                },
+                "conditions": [
+                  {
+                    "id": "09f0d036-98f0-43f1-a306-395da2e21686",
+                    "leftValue": "={{ $('Decisão').first().json.status }}",
+                    "rightValue": "recusada",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "recusada"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": false,
+                  "leftValue": "",
+                  "typeValidation": "loose"
+                },
+                "conditions": [
+                  {
+                    "id": "621947b7-71ed-4153-82e2-12154efb3e67",
+                    "leftValue": "={{ $('Decisão').first().json.status }}",
+                    "rightValue": "expirada",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "expirada"
+            }
+          ]
+        },
+        "looseTypeValidation": true,
+        "options": {
+          "fallbackOutput": "extra",
+          "renameFallbackOutput": "outros"
+        }
+      }
+    },
+    {
+      "id": "670adb96-33a1-4e33-bc70-7fefd0143f85",
+      "name": "API: workflow alvo",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        2600,
+        300
+      ],
+      "parameters": {
+        "method": "GET",
+        "url": "=@@CFG:N8N_URL/api/v1/workflows/{{ $('Carregar pedido').first().json.alvo_workflow_id }}",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "n8nApi",
+        "options": {
+          "timeout": 20000,
+          "redirect": {
+            "redirect": {
+              "followRedirects": true,
+              "maxRedirects": 5
+            }
+          },
+          "response": {
+            "response": {
+              "fullResponse": true,
+              "neverError": true
+            }
+          }
+        }
+      },
+      "credentials": {
+        "n8nApi": {
+          "id": "@@CRED:n8nApi",
+          "name": "n8n API (local)"
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 3000
+    },
+    {
+      "id": "c72ea30f-cbee-4830-8bdd-b990953c9b24",
+      "name": "API: execução alvo",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        2860,
+        300
+      ],
+      "parameters": {
+        "method": "GET",
+        "url": "=@@CFG:N8N_URL/api/v1/executions/{{ $('Carregar pedido').first().json.alvo_execucao_id || 0 }}",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "n8nApi",
+        "options": {
+          "timeout": 20000,
+          "redirect": {
+            "redirect": {
+              "followRedirects": true,
+              "maxRedirects": 5
+            }
+          },
+          "response": {
+            "response": {
+              "fullResponse": true,
+              "neverError": true
+            }
+          }
+        }
+      },
+      "credentials": {
+        "n8nApi": {
+          "id": "@@CRED:n8nApi",
+          "name": "n8n API (local)"
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 3000
+    },
+    {
+      "id": "9f498328-c485-41cc-9ca3-c52165ffb7cd",
+      "name": "Revalidar pedido",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        3120,
+        300
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "language": "javaScript",
+        "jsCode": "// ---- regras/classificar-erro.ts (gerado de TypeScript; não editar aqui) ----\nconst PADROES_SEGREDO = [\n    [/Bearer\\s+[A-Za-z0-9._\\-]+/gi, 'Bearer ***'],\n    [/(api[_-]?key|token|apikey|access_token|secret|password|senha)([\"'=:\\s]+)([^\\s\"'&,]+)/gi, '$1$2***'],\n    [/AIza[0-9A-Za-z_\\-]{20,}/g, 'AIza***'],\n    [/gsk_[0-9A-Za-z]{20,}/g, 'gsk_***'],\n    [/(ghp|github_pat)_[0-9A-Za-z_]{20,}/g, '$1_***'],\n    [/sk-[0-9A-Za-z\\-_]{16,}/g, 'sk-***'],\n    [/[A-Za-z0-9._%+\\-]+@[A-Za-z0-9.\\-]+\\.[A-Za-z]{2,}/g, '<email>'],\n    [/postgres(ql)?:\\/\\/[^\\s\"']+/gi, 'postgres://***'],\n    [/https:\\/\\/discord(app)?\\.com\\/api\\/webhooks\\/[^\\s\"']+/gi, 'https://discord.com/api/webhooks/***'],\n    [/\\b\\d{3}\\.\\d{3}\\.\\d{3}-\\d{2}\\b/g, '<cpf>'],\n];\nfunction redigir(texto) {\n    let t = String(texto ?? '');\n    for (const [re, sub] of PADROES_SEGREDO)\n        t = t.replace(re, sub);\n    return t.slice(0, 1500);\n}\nfunction classificar(mensagem) {\n    const m = mensagem.toLowerCase();\n    if (/\\b(401|403)\\b|unauthori[sz]ed|forbidden|invalid (api )?key|credential|permission|invalid_grant|token (has )?expired|api key not valid/.test(m))\n        return { causa: 'credencial', severidade: 'alta' };\n    if (/\\b402\\b|payment required|billing|insufficient (balance|funds)|quota exceeded for (the )?billing/.test(m))\n        return { causa: 'saldo', severidade: 'alta' };\n    if (/\\b429\\b|rate.?limit|too many requests|resource.?exhausted|quota/.test(m))\n        return { causa: 'limite', severidade: 'baixa' };\n    if (/timeout|timed out|etimedout|esockettimedout/.test(m))\n        return { causa: 'timeout', severidade: 'media' };\n    if (/econnrefused|enotfound|econnreset|\\b50[0-4]\\b|service unavailable|bad gateway|overloaded|socket hang up/.test(m))\n        return { causa: 'indisponibilidade', severidade: 'media' };\n    if (/validation|invalid|required|missing|cannot read prop|undefined|json|parse|schema|expected/.test(m))\n        return { causa: 'dados', severidade: 'media' };\n    return { causa: 'outro', severidade: 'media' };\n}\nfunction normalizarErro(entrada) {\n    const wf = entrada?.workflow ?? {};\n    const ex = entrada?.execution ?? {};\n    const gatilho = entrada?.trigger ?? {};\n    const erroBruto = ex.error ?? gatilho.error ?? {};\n    const mensagemBruta = [erroBruto.message, erroBruto.description].filter(Boolean).join(' · ') || 'Erro sem mensagem';\n    const mensagem = redigir(mensagemBruta);\n    const no = String(ex.lastNodeExecuted ?? erroBruto?.node?.name ?? 'desconhecido');\n    const { causa, severidade } = classificar(mensagemBruta);\n    return {\n        workflow: String(wf.name ?? 'desconhecido'),\n        workflow_id: String(wf.id ?? ''),\n        no,\n        mensagem,\n        execution_id: String(ex.id ?? ''),\n        url_execucao: String(ex.url ?? ''),\n        modo: String(ex.mode ?? (gatilho.mode ? 'trigger' : '')),\n        causa,\n        severidade,\n        base_assinatura: `${wf.name ?? ''}|${no}|${causa}|${mensagem.replace(/\\d+/g, '#').slice(0, 200)}`,\n    };\n}\nfunction textoAlerta(e, formato) {\n    const icone = e.severidade === 'alta' ? '🔴' : e.severidade === 'media' ? '🟠' : '🟡';\n    if (formato === 'telegram') {\n        return [\n            `${icone} <b>Falha em automação</b> (${e.severidade})`,\n            `<b>Workflow:</b> ${escaparHtml(e.workflow)}`,\n            `<b>Nó:</b> ${escaparHtml(e.no)}`,\n            `<b>Causa:</b> ${e.causa}`,\n            `<b>Mensagem:</b> ${escaparHtml(e.mensagem.slice(0, 500))}`,\n            e.ocorrencias && e.ocorrencias > 1 ? `<b>Ocorrências:</b> ${e.ocorrencias}` : '',\n            e.url_execucao ? `<a href=\"${e.url_execucao}\">Abrir execução</a>` : '',\n        ]\n            .filter(Boolean)\n            .join('\\n');\n    }\n    return [\n        `${icone} **Falha em automação** (${e.severidade})`,\n        `**Workflow:** ${e.workflow}`,\n        `**Nó:** ${e.no}`,\n        `**Causa:** ${e.causa}`,\n        `**Mensagem:** ${e.mensagem.slice(0, 500)}`,\n        e.ocorrencias && e.ocorrencias > 1 ? `**Ocorrências:** ${e.ocorrencias}` : '',\n        e.url_execucao ? `Execução: ${e.url_execucao}` : '',\n    ]\n        .filter(Boolean)\n        .join('\\n');\n}\nfunction escaparHtml(s) {\n    return String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');\n}\n\n// ---- regras/ops-ferramentas.ts (gerado de TypeScript; não editar aqui) ----\nconst SIGLAS_PERMITIDAS = ['F01', 'F06', 'F07', 'F07-SLA', 'AV-1', 'AV-1R', 'AV-2', 'AV-3', 'AV-4', 'DEMO', 'DEMO-EST'];\nconst LIMITES = { horasPadrao: 24, horasMax: 168, limitePadrao: 20, limiteMax: 50 };\nfunction siglaDe(nome) {\n    const m = String(nome ?? '').match(/^\\[([A-Za-z0-9-]+)\\]/);\n    return m ? m[1].toUpperCase() : '';\n}\nfunction inteiro(valor, padrao, min, max) {\n    const n = Number(valor);\n    if (valor === null || valor === undefined || valor === '' || !Number.isFinite(n))\n        return padrao;\n    return Math.min(max, Math.max(min, Math.round(n)));\n}\nconst texto = (v) => (v === null || v === undefined ? '' : String(v).trim());\nfunction resolverWorkflow(workflows, termo) {\n    const t = texto(termo);\n    if (!t)\n        return null;\n    const tl = t.toLowerCase();\n    return (workflows.find((w) => w.id === t) ??\n        workflows.find((w) => siglaDe(w.name) === t.toUpperCase().replace(/^\\[|\\]$/g, '')) ??\n        workflows.find((w) => w.name.toLowerCase() === tl) ??\n        workflows.find((w) => w.name.toLowerCase().includes(tl)) ??\n        null);\n}\nfunction duracaoMs(e) {\n    const a = Date.parse(String(e.startedAt ?? ''));\n    const b = Date.parse(String(e.stoppedAt ?? ''));\n    return Number.isFinite(a) && Number.isFinite(b) && b >= a ? b - a : null;\n}\nfunction percentil(valores, p) {\n    if (!valores.length)\n        return null;\n    const v = [...valores].sort((x, y) => x - y);\n    return v[Math.min(v.length - 1, Math.max(0, Math.ceil((p / 100) * v.length) - 1))];\n}\nfunction filtrar(execs, wf, horas, agora) {\n    const desde = agora - horas * 3600_000;\n    return execs.filter((e) => (!wf || e.workflowId === wf.id) && Date.parse(String(e.startedAt ?? '')) >= desde);\n}\nfunction erroDeFiltro(termo, wf) {\n    return texto(termo) && !wf ? `Workflow \"${texto(termo)}\" não encontrado. Use a sigla (ex.: F07) ou parte do nome.` : null;\n}\nfunction listarExecucoes(execs, workflows, args, agora) {\n    const wf = resolverWorkflow(workflows, args.workflow);\n    const erro = erroDeFiltro(args.workflow, wf);\n    if (erro)\n        return { erro };\n    const horas = inteiro(args.horas, LIMITES.horasPadrao, 1, LIMITES.horasMax);\n    const limite = inteiro(args.limite, LIMITES.limitePadrao, 1, LIMITES.limiteMax);\n    const status = texto(args.status).toLowerCase();\n    const nomes = new Map(workflows.map((w) => [w.id, w.name]));\n    const lista = filtrar(execs, wf, horas, agora)\n        .filter((e) => !status || e.status === status)\n        .sort((a, b) => Date.parse(String(b.startedAt)) - Date.parse(String(a.startedAt)));\n    return {\n        periodo_horas: horas,\n        filtro: { workflow: wf?.name ?? 'todos', status: status || 'todos' },\n        total: lista.length,\n        execucoes: lista.slice(0, limite).map((e) => ({\n            execution_id: String(e.id),\n            workflow: nomes.get(e.workflowId) ?? e.workflowId,\n            status: e.status,\n            inicio: e.startedAt ?? null,\n            duracao_ms: duracaoMs(e),\n            modo: e.mode ?? null,\n            reprocessamento_de: e.retryOf ?? null,\n        })),\n    };\n}\nfunction metricasWorkflow(execs, workflows, args, agora) {\n    const wf = resolverWorkflow(workflows, args.workflow);\n    const erro = erroDeFiltro(args.workflow, wf);\n    if (erro)\n        return { erro };\n    const horas = inteiro(args.horas, LIMITES.horasPadrao, 1, LIMITES.horasMax);\n    const grupos = new Map();\n    for (const e of filtrar(execs, wf, horas, agora)) {\n        if (!grupos.has(e.workflowId))\n            grupos.set(e.workflowId, []);\n        grupos.get(e.workflowId).push(e);\n    }\n    const nomes = new Map(workflows.map((w) => [w.id, w.name]));\n    const porWorkflow = [...grupos.entries()].map(([id, lista]) => {\n        const fim = lista.filter((e) => e.status === 'success' || e.status === 'error' || e.status === 'crashed');\n        const sucesso = lista.filter((e) => e.status === 'success').length;\n        const falhas = lista.filter((e) => e.status === 'error' || e.status === 'crashed');\n        const duracoes = fim.map(duracaoMs).filter((d) => d !== null);\n        const ultimaFalha = falhas.sort((a, b) => Date.parse(String(b.startedAt)) - Date.parse(String(a.startedAt)))[0];\n        return {\n            workflow: nomes.get(id) ?? id,\n            execucoes: lista.length,\n            sucesso,\n            erro: falhas.length,\n            em_andamento_ou_espera: lista.length - fim.length,\n            taxa_sucesso: fim.length ? Math.round((sucesso / fim.length) * 1000) / 10 : null,\n            duracao_p50_ms: percentil(duracoes, 50),\n            duracao_p95_ms: percentil(duracoes, 95),\n            ultima_falha: ultimaFalha ? { execution_id: String(ultimaFalha.id), inicio: ultimaFalha.startedAt ?? null } : null,\n        };\n    });\n    porWorkflow.sort((a, b) => b.erro - a.erro || b.execucoes - a.execucoes);\n    const total = porWorkflow.reduce((s, w) => s + w.execucoes, 0);\n    const erros = porWorkflow.reduce((s, w) => s + w.erro, 0);\n    const sucessos = porWorkflow.reduce((s, w) => s + w.sucesso, 0);\n    return {\n        periodo_horas: horas,\n        filtro: { workflow: wf?.name ?? 'todos' },\n        total_execucoes: total,\n        total_erros: erros,\n        taxa_sucesso_geral: sucessos + erros ? Math.round((sucessos / (sucessos + erros)) * 1000) / 10 : null,\n        por_workflow: porWorkflow,\n    };\n}\nfunction resumirExecucao(x) {\n    if (!x || !x.id)\n        return { erro: 'Execução não encontrada.' };\n    const rd = x.data?.resultData ?? {};\n    const nos = Object.entries(rd.runData ?? {}).map(([no, runs]) => {\n        const ultimo = runs[runs.length - 1] ?? {};\n        const saida = ultimo.data?.main?.[0];\n        return {\n            no,\n            status: ultimo.executionStatus ?? (ultimo.error ? 'error' : 'success'),\n            duracao_ms: ultimo.executionTime ?? null,\n            itens_saida: Array.isArray(saida) ? saida.length : null,\n            execucoes_do_no: runs.length,\n            erro: ultimo.error ? redigir([ultimo.error.message, ultimo.error.description].filter(Boolean).join(' · ')) : undefined,\n        };\n    });\n    const erroBruto = rd.error ? [rd.error.message, rd.error.description].filter(Boolean).join(' · ') : '';\n    const noErro = rd.error?.node?.name ?? nos.find((n) => n.status === 'error')?.no ?? null;\n    return {\n        execution_id: String(x.id),\n        workflow: x.workflowData?.name ?? x.workflowId,\n        workflow_id: x.workflowId,\n        status: x.status,\n        modo: x.mode ?? null,\n        inicio: x.startedAt ?? null,\n        fim: x.stoppedAt ?? null,\n        duracao_ms: duracaoMs(x),\n        reprocessamento_de: x.retryOf ?? null,\n        ultimo_no: rd.lastNodeExecuted ?? null,\n        erro: erroBruto ? { no: noErro, mensagem: redigir(erroBruto), ...classificar(erroBruto) } : null,\n        nos,\n    };\n}\nfunction formatarIncidentes(linhas, args) {\n    const lista = linhas.filter((l) => l && l.id !== undefined && l.id !== null);\n    return {\n        filtro: { texto: texto(args.texto) || null, causa: texto(args.causa) || null, workflow: texto(args.workflow) || null, dias: inteiro(args.dias, 30, 1, 365) },\n        total: lista.length,\n        incidentes: lista.map((l) => ({\n            incidente_id: String(l.id),\n            workflow: l.workflow,\n            no: l.no,\n            causa: l.causa,\n            severidade: l.severidade,\n            mensagem: redigir(String(l.mensagem ?? '')).slice(0, 300),\n            ocorrencias: Number(l.ocorrencias ?? 1),\n            primeira_em: l.primeira_em ?? l.criado_em ?? null,\n            ultima_em: l.ultima_em ?? null,\n            ultima_execucao_id: l.ultima_execucao_id ?? null,\n        })),\n    };\n}\nfunction checarAlvo(wf, termo) {\n    if (!wf)\n        return `Workflow \"${termo}\" não encontrado.`;\n    const sigla = siglaDe(wf.name);\n    if (!SIGLAS_PERMITIDAS.includes(sigla))\n        return `Ação não permitida em \"${wf.name}\": só os workflows monitorados (${SIGLAS_PERMITIDAS.join(', ')}) podem ser reprocessados ou desativados.`;\n    return null;\n}\nfunction checarMotivo(motivo) {\n    return texto(motivo).length < 10 ? 'Informe o motivo do pedido (mínimo 10 caracteres), citando a evidência.' : null;\n}\nfunction validarReprocessamento(exec, workflows, args) {\n    if (!exec || !exec.id)\n        return { ok: false, recusa: `Execução \"${texto(args.execution_id)}\" não encontrada.` };\n    const wf = workflows.find((w) => w.id === exec.workflowId) ?? { id: exec.workflowId, name: exec.workflowData?.name ?? '' };\n    const alvo = checarAlvo(wf, exec.workflowId);\n    if (alvo)\n        return { ok: false, recusa: alvo };\n    if (exec.status !== 'error' && exec.status !== 'crashed')\n        return { ok: false, recusa: `A execução ${exec.id} terminou com status \"${exec.status}\"; só execuções com erro podem ser reprocessadas.` };\n    if (exec.retrySuccessId)\n        return { ok: false, recusa: `A execução ${exec.id} já foi reprocessada com sucesso (execução ${exec.retrySuccessId}).` };\n    const motivo = checarMotivo(args.motivo);\n    if (motivo)\n        return { ok: false, recusa: motivo };\n    return {\n        ok: true,\n        pedido: {\n            acao: 'reprocessar_execucao',\n            alvo_workflow_id: wf.id,\n            alvo_workflow: wf.name,\n            alvo_execucao_id: String(exec.id),\n            motivo: redigir(texto(args.motivo)).slice(0, 500),\n            incidente_id: texto(args.incidente_id) || null,\n        },\n    };\n}\nfunction validarDesativacao(workflows, args) {\n    const termo = texto(args.workflow);\n    const wf = resolverWorkflow(workflows, termo);\n    const alvo = checarAlvo(wf, termo);\n    if (alvo)\n        return { ok: false, recusa: alvo };\n    if (wf.active === false)\n        return { ok: false, recusa: `O workflow \"${wf.name}\" já está desativado.` };\n    const motivo = checarMotivo(args.motivo);\n    if (motivo)\n        return { ok: false, recusa: motivo };\n    return {\n        ok: true,\n        pedido: {\n            acao: 'desativar_workflow',\n            alvo_workflow_id: wf.id,\n            alvo_workflow: wf.name,\n            alvo_execucao_id: null,\n            motivo: redigir(texto(args.motivo)).slice(0, 500),\n            incidente_id: texto(args.incidente_id) || null,\n        },\n    };\n}\nfunction consolidarStatus(checagens) {\n    const fora = checagens.filter((c) => !c.ok).map((c) => c.servico);\n    return {\n        todos_ok: fora.length === 0,\n        fora_do_ar: fora,\n        servicos: checagens.map((c) => ({ ...c, detalhe: c.detalhe ? redigir(c.detalhe).slice(0, 200) : undefined })),\n    };\n}\n\n// ---- regras/aprovacao.ts (gerado de TypeScript; não editar aqui) ----\nconst ESPERA_APROVACAO_HORAS = 4;\nfunction escaparMarkdown(t) {\n    return String(t ?? '').replace(/([_*`\\[])/g, '\\\\$1');\n}\nconst NOME_ACAO = { reprocessar_execucao: 'Reprocessar execução', desativar_workflow: 'Desativar workflow' };\nfunction textoAprovacao(p) {\n    const alvo = p.acao === 'reprocessar_execucao' ? `${p.alvo_workflow} · execução ${p.alvo_execucao_id}` : p.alvo_workflow;\n    const linhas = [\n        `🛂 *Aprovação necessária · pedido #${escaparMarkdown(p.id)}*`,\n        `*Ação:* ${escaparMarkdown(NOME_ACAO[p.acao] ?? p.acao)}`,\n        `*Alvo:* ${escaparMarkdown(alvo)}`,\n        `*Motivo:* ${escaparMarkdown(redigir(String(p.motivo ?? '')).slice(0, 500))}`,\n        `*Solicitante:* ${escaparMarkdown(p.solicitante ?? 'agente')}${p.incidente_id ? ` · incidente #${escaparMarkdown(p.incidente_id)}` : ''}`,\n        '',\n        `Nada foi executado. Expira em ${ESPERA_APROVACAO_HORAS} h sem resposta.`,\n    ];\n    return linhas.join('\\n');\n}\nfunction decisaoDe(saida) {\n    const d = saida?.data ?? {};\n    const r = d.responder ?? {};\n    const aprovador = r.username ? `@${r.username}` : r.firstName || r.first_name || (r.id != null ? String(r.id) : null);\n    if (d.approved === true)\n        return { status: 'aprovada', aprovador: aprovador ?? 'link' };\n    if (d.approved === false)\n        return { status: 'recusada', aprovador: aprovador ?? 'link' };\n    return { status: 'expirada', aprovador: null };\n}\nfunction revalidar(p, workflowAtual, execucao) {\n    const sigla = siglaDe(workflowAtual?.name ?? p.alvo_workflow);\n    if (!SIGLAS_PERMITIDAS.includes(sigla))\n        return { ok: false, motivo: `Workflow \"${p.alvo_workflow}\" fora da lista permitida.` };\n    if (p.acao === 'desativar_workflow') {\n        if (!workflowAtual)\n            return { ok: false, motivo: 'Workflow não encontrado.' };\n        if (workflowAtual.active === false)\n            return { ok: false, motivo: 'O workflow já estava desativado.' };\n        return { ok: true };\n    }\n    if (p.acao === 'reprocessar_execucao') {\n        if (!execucao?.id)\n            return { ok: false, motivo: `Execução ${p.alvo_execucao_id} não encontrada.` };\n        if (String(execucao.workflowId) !== String(p.alvo_workflow_id))\n            return { ok: false, motivo: 'A execução não pertence ao workflow do pedido.' };\n        if (execucao.status !== 'error' && execucao.status !== 'crashed')\n            return { ok: false, motivo: `A execução terminou com status \"${execucao.status}\".` };\n        if (execucao.retrySuccessId)\n            return { ok: false, motivo: `Já reprocessada com sucesso (execução ${execucao.retrySuccessId}).` };\n        return { ok: true };\n    }\n    return { ok: false, motivo: `Ação desconhecida: ${p.acao}.` };\n}\nfunction resultadoDesativacao(resp) {\n    if (resp?.statusCode === 200 && resp.body?.active === false)\n        return { status: 'executada', resultado: 'Workflow desativado.' };\n    return { status: 'falhou', resultado: `Falha ao desativar (HTTP ${resp?.statusCode ?? '?'}): ${redigir(JSON.stringify(resp?.body ?? resp?.error ?? '')).slice(0, 300)}` };\n}\nfunction resultadoReprocessamento(respRetry, nova) {\n    if (respRetry?.statusCode !== 200 || !respRetry.body?.id)\n        return { status: 'falhou', resultado: `Falha ao reprocessar (HTTP ${respRetry?.statusCode ?? '?'}): ${redigir(JSON.stringify(respRetry?.body ?? '')).slice(0, 300)}`, execucao_nova: null };\n    const id = String(respRetry.body.id);\n    const st = nova?.status ?? respRetry.body.status ?? 'desconhecido';\n    if (st === 'success')\n        return { status: 'executada', resultado: `Reprocessada com sucesso: execução ${id}.`, execucao_nova: id };\n    if (st === 'running' || st === 'waiting' || st === 'new')\n        return { status: 'executada', resultado: `Reprocessamento iniciado: execução ${id} (status ${st}).`, execucao_nova: id };\n    return { status: 'falhou', resultado: `O reprocessamento rodou, mas a execução ${id} terminou com status \"${st}\". A causa ainda não foi resolvida.`, execucao_nova: id };\n}\nfunction textoResultado(p, status, resultado, aprovador) {\n    const esc = (t) => String(t ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');\n    const icone = { executada: '✅', falhou: '⚠️', recusada: '❌', expirada: '⌛' };\n    const rotulo = { executada: 'executado', falhou: 'falhou', recusada: 'recusado', expirada: 'expirou sem resposta' };\n    return `${icone[status] ?? '•'} <b>Pedido #${esc(p.id)}</b> ${rotulo[status] ?? esc(status)} · ${esc(NOME_ACAO[p.acao] ?? p.acao)} em ${esc(p.alvo_workflow)}${aprovador ? `\\n<b>Decisão:</b> ${esc(aprovador)}` : ''}\\n${esc(resultado)}`;\n}\nconst LIMIAR_RECORRENCIA = 3;\nfunction deveDiagnosticar(workflow, deveAlertar, incidenteId, ocorrencias) {\n    if (incidenteId === null || incidenteId === undefined || incidenteId === '')\n        return false;\n    if (deveAlertar === false && Number(ocorrencias) !== LIMIAR_RECORRENCIA)\n        return false;\n    return !/^\\[(S\\d{2}(-[A-Z]+)?|SUB|F14-?[AB]?|SPIKE)\\]/i.test(String(workflow ?? ''));\n}\n\n// ---- entrada ----\n\nconst w = $('API: workflow alvo').first().json;\nconst x = $input.first().json;\nconst v = revalidar($('Carregar pedido').first().json, w.statusCode === 200 ? w.body : null, x.statusCode === 200 ? x.body : null);\nreturn [{ json: { ...v, acao: $('Carregar pedido').first().json.acao } }];"
+      }
+    },
+    {
+      "id": "3cad65c5-c59e-42a4-a1ad-f5f5c3a0c9ba",
+      "name": "Ainda válido?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.3,
+      "position": [
+        3380,
+        300
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": false,
+            "leftValue": "",
+            "typeValidation": "loose"
+          },
+          "conditions": [
+            {
+              "id": "a3dde1f7-e0e7-4aa9-8bbf-ba04fd223ee2",
+              "leftValue": "={{ $json.ok }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "looseTypeValidation": true,
+        "options": {}
+      }
+    },
+    {
+      "id": "d83c9ff4-5945-415c-ba67-ee6e305c6e14",
+      "name": "Qual ação?",
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3.4,
+      "position": [
+        3640,
+        300
+      ],
+      "parameters": {
+        "mode": "rules",
+        "rules": {
+          "values": [
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": false,
+                  "leftValue": "",
+                  "typeValidation": "loose"
+                },
+                "conditions": [
+                  {
+                    "id": "76b55734-2ace-4993-ad76-18ef625fa769",
+                    "leftValue": "={{ $json.acao }}",
+                    "rightValue": "reprocessar_execucao",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "reprocessar_execucao"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": false,
+                  "leftValue": "",
+                  "typeValidation": "loose"
+                },
+                "conditions": [
+                  {
+                    "id": "f168ffa4-17f7-49e5-a803-c2d7d30d4414",
+                    "leftValue": "={{ $json.acao }}",
+                    "rightValue": "desativar_workflow",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "desativar_workflow"
+            }
+          ]
+        },
+        "looseTypeValidation": true,
+        "options": {
+          "fallbackOutput": "extra",
+          "renameFallbackOutput": "outros"
+        }
+      }
+    },
+    {
+      "id": "edfe70ea-457e-40ce-b4bb-56dc85337ddd",
+      "name": "API: reprocessar execução",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        3900,
+        300
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "=@@CFG:N8N_URL/api/v1/executions/{{ $('Carregar pedido').first().json.alvo_execucao_id }}/retry",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "n8nApi",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "{\"loadWorkflow\": true}",
+        "options": {
+          "timeout": 60000,
+          "redirect": {
+            "redirect": {
+              "followRedirects": true,
+              "maxRedirects": 5
+            }
+          },
+          "response": {
+            "response": {
+              "fullResponse": true,
+              "neverError": true
+            }
+          }
+        }
+      },
+      "credentials": {
+        "n8nApi": {
+          "id": "@@CRED:n8nApi",
+          "name": "n8n API (local)"
+        }
+      }
+    },
+    {
+      "id": "5c807457-48a5-42a1-a7a2-0eac80cc88fe",
+      "name": "Aguardar reprocessamento",
+      "type": "n8n-nodes-base.wait",
+      "typeVersion": 1.1,
+      "position": [
+        4160,
+        300
+      ],
+      "parameters": {
+        "resume": "timeInterval",
+        "amount": 15,
+        "unit": "seconds"
+      }
+    },
+    {
+      "id": "fc097055-a6bd-4c0b-8afc-c4587d32965e",
+      "name": "API: execução nova",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        4420,
+        300
+      ],
+      "parameters": {
+        "method": "GET",
+        "url": "=@@CFG:N8N_URL/api/v1/executions/{{ $('API: reprocessar execução').first().json.body?.id || 0 }}",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "n8nApi",
+        "options": {
+          "timeout": 20000,
+          "redirect": {
+            "redirect": {
+              "followRedirects": true,
+              "maxRedirects": 5
+            }
+          },
+          "response": {
+            "response": {
+              "fullResponse": true,
+              "neverError": true
+            }
+          }
+        }
+      },
+      "credentials": {
+        "n8nApi": {
+          "id": "@@CRED:n8nApi",
+          "name": "n8n API (local)"
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 3000
+    },
+    {
+      "id": "2d9daafe-3f4a-442d-acba-e253d83f56a3",
+      "name": "Resultado do reprocessamento",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        4680,
+        300
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "language": "javaScript",
+        "jsCode": "// ---- regras/classificar-erro.ts (gerado de TypeScript; não editar aqui) ----\nconst PADROES_SEGREDO = [\n    [/Bearer\\s+[A-Za-z0-9._\\-]+/gi, 'Bearer ***'],\n    [/(api[_-]?key|token|apikey|access_token|secret|password|senha)([\"'=:\\s]+)([^\\s\"'&,]+)/gi, '$1$2***'],\n    [/AIza[0-9A-Za-z_\\-]{20,}/g, 'AIza***'],\n    [/gsk_[0-9A-Za-z]{20,}/g, 'gsk_***'],\n    [/(ghp|github_pat)_[0-9A-Za-z_]{20,}/g, '$1_***'],\n    [/sk-[0-9A-Za-z\\-_]{16,}/g, 'sk-***'],\n    [/[A-Za-z0-9._%+\\-]+@[A-Za-z0-9.\\-]+\\.[A-Za-z]{2,}/g, '<email>'],\n    [/postgres(ql)?:\\/\\/[^\\s\"']+/gi, 'postgres://***'],\n    [/https:\\/\\/discord(app)?\\.com\\/api\\/webhooks\\/[^\\s\"']+/gi, 'https://discord.com/api/webhooks/***'],\n    [/\\b\\d{3}\\.\\d{3}\\.\\d{3}-\\d{2}\\b/g, '<cpf>'],\n];\nfunction redigir(texto) {\n    let t = String(texto ?? '');\n    for (const [re, sub] of PADROES_SEGREDO)\n        t = t.replace(re, sub);\n    return t.slice(0, 1500);\n}\nfunction classificar(mensagem) {\n    const m = mensagem.toLowerCase();\n    if (/\\b(401|403)\\b|unauthori[sz]ed|forbidden|invalid (api )?key|credential|permission|invalid_grant|token (has )?expired|api key not valid/.test(m))\n        return { causa: 'credencial', severidade: 'alta' };\n    if (/\\b402\\b|payment required|billing|insufficient (balance|funds)|quota exceeded for (the )?billing/.test(m))\n        return { causa: 'saldo', severidade: 'alta' };\n    if (/\\b429\\b|rate.?limit|too many requests|resource.?exhausted|quota/.test(m))\n        return { causa: 'limite', severidade: 'baixa' };\n    if (/timeout|timed out|etimedout|esockettimedout/.test(m))\n        return { causa: 'timeout', severidade: 'media' };\n    if (/econnrefused|enotfound|econnreset|\\b50[0-4]\\b|service unavailable|bad gateway|overloaded|socket hang up/.test(m))\n        return { causa: 'indisponibilidade', severidade: 'media' };\n    if (/validation|invalid|required|missing|cannot read prop|undefined|json|parse|schema|expected/.test(m))\n        return { causa: 'dados', severidade: 'media' };\n    return { causa: 'outro', severidade: 'media' };\n}\nfunction normalizarErro(entrada) {\n    const wf = entrada?.workflow ?? {};\n    const ex = entrada?.execution ?? {};\n    const gatilho = entrada?.trigger ?? {};\n    const erroBruto = ex.error ?? gatilho.error ?? {};\n    const mensagemBruta = [erroBruto.message, erroBruto.description].filter(Boolean).join(' · ') || 'Erro sem mensagem';\n    const mensagem = redigir(mensagemBruta);\n    const no = String(ex.lastNodeExecuted ?? erroBruto?.node?.name ?? 'desconhecido');\n    const { causa, severidade } = classificar(mensagemBruta);\n    return {\n        workflow: String(wf.name ?? 'desconhecido'),\n        workflow_id: String(wf.id ?? ''),\n        no,\n        mensagem,\n        execution_id: String(ex.id ?? ''),\n        url_execucao: String(ex.url ?? ''),\n        modo: String(ex.mode ?? (gatilho.mode ? 'trigger' : '')),\n        causa,\n        severidade,\n        base_assinatura: `${wf.name ?? ''}|${no}|${causa}|${mensagem.replace(/\\d+/g, '#').slice(0, 200)}`,\n    };\n}\nfunction textoAlerta(e, formato) {\n    const icone = e.severidade === 'alta' ? '🔴' : e.severidade === 'media' ? '🟠' : '🟡';\n    if (formato === 'telegram') {\n        return [\n            `${icone} <b>Falha em automação</b> (${e.severidade})`,\n            `<b>Workflow:</b> ${escaparHtml(e.workflow)}`,\n            `<b>Nó:</b> ${escaparHtml(e.no)}`,\n            `<b>Causa:</b> ${e.causa}`,\n            `<b>Mensagem:</b> ${escaparHtml(e.mensagem.slice(0, 500))}`,\n            e.ocorrencias && e.ocorrencias > 1 ? `<b>Ocorrências:</b> ${e.ocorrencias}` : '',\n            e.url_execucao ? `<a href=\"${e.url_execucao}\">Abrir execução</a>` : '',\n        ]\n            .filter(Boolean)\n            .join('\\n');\n    }\n    return [\n        `${icone} **Falha em automação** (${e.severidade})`,\n        `**Workflow:** ${e.workflow}`,\n        `**Nó:** ${e.no}`,\n        `**Causa:** ${e.causa}`,\n        `**Mensagem:** ${e.mensagem.slice(0, 500)}`,\n        e.ocorrencias && e.ocorrencias > 1 ? `**Ocorrências:** ${e.ocorrencias}` : '',\n        e.url_execucao ? `Execução: ${e.url_execucao}` : '',\n    ]\n        .filter(Boolean)\n        .join('\\n');\n}\nfunction escaparHtml(s) {\n    return String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');\n}\n\n// ---- regras/ops-ferramentas.ts (gerado de TypeScript; não editar aqui) ----\nconst SIGLAS_PERMITIDAS = ['F01', 'F06', 'F07', 'F07-SLA', 'AV-1', 'AV-1R', 'AV-2', 'AV-3', 'AV-4', 'DEMO', 'DEMO-EST'];\nconst LIMITES = { horasPadrao: 24, horasMax: 168, limitePadrao: 20, limiteMax: 50 };\nfunction siglaDe(nome) {\n    const m = String(nome ?? '').match(/^\\[([A-Za-z0-9-]+)\\]/);\n    return m ? m[1].toUpperCase() : '';\n}\nfunction inteiro(valor, padrao, min, max) {\n    const n = Number(valor);\n    if (valor === null || valor === undefined || valor === '' || !Number.isFinite(n))\n        return padrao;\n    return Math.min(max, Math.max(min, Math.round(n)));\n}\nconst texto = (v) => (v === null || v === undefined ? '' : String(v).trim());\nfunction resolverWorkflow(workflows, termo) {\n    const t = texto(termo);\n    if (!t)\n        return null;\n    const tl = t.toLowerCase();\n    return (workflows.find((w) => w.id === t) ??\n        workflows.find((w) => siglaDe(w.name) === t.toUpperCase().replace(/^\\[|\\]$/g, '')) ??\n        workflows.find((w) => w.name.toLowerCase() === tl) ??\n        workflows.find((w) => w.name.toLowerCase().includes(tl)) ??\n        null);\n}\nfunction duracaoMs(e) {\n    const a = Date.parse(String(e.startedAt ?? ''));\n    const b = Date.parse(String(e.stoppedAt ?? ''));\n    return Number.isFinite(a) && Number.isFinite(b) && b >= a ? b - a : null;\n}\nfunction percentil(valores, p) {\n    if (!valores.length)\n        return null;\n    const v = [...valores].sort((x, y) => x - y);\n    return v[Math.min(v.length - 1, Math.max(0, Math.ceil((p / 100) * v.length) - 1))];\n}\nfunction filtrar(execs, wf, horas, agora) {\n    const desde = agora - horas * 3600_000;\n    return execs.filter((e) => (!wf || e.workflowId === wf.id) && Date.parse(String(e.startedAt ?? '')) >= desde);\n}\nfunction erroDeFiltro(termo, wf) {\n    return texto(termo) && !wf ? `Workflow \"${texto(termo)}\" não encontrado. Use a sigla (ex.: F07) ou parte do nome.` : null;\n}\nfunction listarExecucoes(execs, workflows, args, agora) {\n    const wf = resolverWorkflow(workflows, args.workflow);\n    const erro = erroDeFiltro(args.workflow, wf);\n    if (erro)\n        return { erro };\n    const horas = inteiro(args.horas, LIMITES.horasPadrao, 1, LIMITES.horasMax);\n    const limite = inteiro(args.limite, LIMITES.limitePadrao, 1, LIMITES.limiteMax);\n    const status = texto(args.status).toLowerCase();\n    const nomes = new Map(workflows.map((w) => [w.id, w.name]));\n    const lista = filtrar(execs, wf, horas, agora)\n        .filter((e) => !status || e.status === status)\n        .sort((a, b) => Date.parse(String(b.startedAt)) - Date.parse(String(a.startedAt)));\n    return {\n        periodo_horas: horas,\n        filtro: { workflow: wf?.name ?? 'todos', status: status || 'todos' },\n        total: lista.length,\n        execucoes: lista.slice(0, limite).map((e) => ({\n            execution_id: String(e.id),\n            workflow: nomes.get(e.workflowId) ?? e.workflowId,\n            status: e.status,\n            inicio: e.startedAt ?? null,\n            duracao_ms: duracaoMs(e),\n            modo: e.mode ?? null,\n            reprocessamento_de: e.retryOf ?? null,\n        })),\n    };\n}\nfunction metricasWorkflow(execs, workflows, args, agora) {\n    const wf = resolverWorkflow(workflows, args.workflow);\n    const erro = erroDeFiltro(args.workflow, wf);\n    if (erro)\n        return { erro };\n    const horas = inteiro(args.horas, LIMITES.horasPadrao, 1, LIMITES.horasMax);\n    const grupos = new Map();\n    for (const e of filtrar(execs, wf, horas, agora)) {\n        if (!grupos.has(e.workflowId))\n            grupos.set(e.workflowId, []);\n        grupos.get(e.workflowId).push(e);\n    }\n    const nomes = new Map(workflows.map((w) => [w.id, w.name]));\n    const porWorkflow = [...grupos.entries()].map(([id, lista]) => {\n        const fim = lista.filter((e) => e.status === 'success' || e.status === 'error' || e.status === 'crashed');\n        const sucesso = lista.filter((e) => e.status === 'success').length;\n        const falhas = lista.filter((e) => e.status === 'error' || e.status === 'crashed');\n        const duracoes = fim.map(duracaoMs).filter((d) => d !== null);\n        const ultimaFalha = falhas.sort((a, b) => Date.parse(String(b.startedAt)) - Date.parse(String(a.startedAt)))[0];\n        return {\n            workflow: nomes.get(id) ?? id,\n            execucoes: lista.length,\n            sucesso,\n            erro: falhas.length,\n            em_andamento_ou_espera: lista.length - fim.length,\n            taxa_sucesso: fim.length ? Math.round((sucesso / fim.length) * 1000) / 10 : null,\n            duracao_p50_ms: percentil(duracoes, 50),\n            duracao_p95_ms: percentil(duracoes, 95),\n            ultima_falha: ultimaFalha ? { execution_id: String(ultimaFalha.id), inicio: ultimaFalha.startedAt ?? null } : null,\n        };\n    });\n    porWorkflow.sort((a, b) => b.erro - a.erro || b.execucoes - a.execucoes);\n    const total = porWorkflow.reduce((s, w) => s + w.execucoes, 0);\n    const erros = porWorkflow.reduce((s, w) => s + w.erro, 0);\n    const sucessos = porWorkflow.reduce((s, w) => s + w.sucesso, 0);\n    return {\n        periodo_horas: horas,\n        filtro: { workflow: wf?.name ?? 'todos' },\n        total_execucoes: total,\n        total_erros: erros,\n        taxa_sucesso_geral: sucessos + erros ? Math.round((sucessos / (sucessos + erros)) * 1000) / 10 : null,\n        por_workflow: porWorkflow,\n    };\n}\nfunction resumirExecucao(x) {\n    if (!x || !x.id)\n        return { erro: 'Execução não encontrada.' };\n    const rd = x.data?.resultData ?? {};\n    const nos = Object.entries(rd.runData ?? {}).map(([no, runs]) => {\n        const ultimo = runs[runs.length - 1] ?? {};\n        const saida = ultimo.data?.main?.[0];\n        return {\n            no,\n            status: ultimo.executionStatus ?? (ultimo.error ? 'error' : 'success'),\n            duracao_ms: ultimo.executionTime ?? null,\n            itens_saida: Array.isArray(saida) ? saida.length : null,\n            execucoes_do_no: runs.length,\n            erro: ultimo.error ? redigir([ultimo.error.message, ultimo.error.description].filter(Boolean).join(' · ')) : undefined,\n        };\n    });\n    const erroBruto = rd.error ? [rd.error.message, rd.error.description].filter(Boolean).join(' · ') : '';\n    const noErro = rd.error?.node?.name ?? nos.find((n) => n.status === 'error')?.no ?? null;\n    return {\n        execution_id: String(x.id),\n        workflow: x.workflowData?.name ?? x.workflowId,\n        workflow_id: x.workflowId,\n        status: x.status,\n        modo: x.mode ?? null,\n        inicio: x.startedAt ?? null,\n        fim: x.stoppedAt ?? null,\n        duracao_ms: duracaoMs(x),\n        reprocessamento_de: x.retryOf ?? null,\n        ultimo_no: rd.lastNodeExecuted ?? null,\n        erro: erroBruto ? { no: noErro, mensagem: redigir(erroBruto), ...classificar(erroBruto) } : null,\n        nos,\n    };\n}\nfunction formatarIncidentes(linhas, args) {\n    const lista = linhas.filter((l) => l && l.id !== undefined && l.id !== null);\n    return {\n        filtro: { texto: texto(args.texto) || null, causa: texto(args.causa) || null, workflow: texto(args.workflow) || null, dias: inteiro(args.dias, 30, 1, 365) },\n        total: lista.length,\n        incidentes: lista.map((l) => ({\n            incidente_id: String(l.id),\n            workflow: l.workflow,\n            no: l.no,\n            causa: l.causa,\n            severidade: l.severidade,\n            mensagem: redigir(String(l.mensagem ?? '')).slice(0, 300),\n            ocorrencias: Number(l.ocorrencias ?? 1),\n            primeira_em: l.primeira_em ?? l.criado_em ?? null,\n            ultima_em: l.ultima_em ?? null,\n            ultima_execucao_id: l.ultima_execucao_id ?? null,\n        })),\n    };\n}\nfunction checarAlvo(wf, termo) {\n    if (!wf)\n        return `Workflow \"${termo}\" não encontrado.`;\n    const sigla = siglaDe(wf.name);\n    if (!SIGLAS_PERMITIDAS.includes(sigla))\n        return `Ação não permitida em \"${wf.name}\": só os workflows monitorados (${SIGLAS_PERMITIDAS.join(', ')}) podem ser reprocessados ou desativados.`;\n    return null;\n}\nfunction checarMotivo(motivo) {\n    return texto(motivo).length < 10 ? 'Informe o motivo do pedido (mínimo 10 caracteres), citando a evidência.' : null;\n}\nfunction validarReprocessamento(exec, workflows, args) {\n    if (!exec || !exec.id)\n        return { ok: false, recusa: `Execução \"${texto(args.execution_id)}\" não encontrada.` };\n    const wf = workflows.find((w) => w.id === exec.workflowId) ?? { id: exec.workflowId, name: exec.workflowData?.name ?? '' };\n    const alvo = checarAlvo(wf, exec.workflowId);\n    if (alvo)\n        return { ok: false, recusa: alvo };\n    if (exec.status !== 'error' && exec.status !== 'crashed')\n        return { ok: false, recusa: `A execução ${exec.id} terminou com status \"${exec.status}\"; só execuções com erro podem ser reprocessadas.` };\n    if (exec.retrySuccessId)\n        return { ok: false, recusa: `A execução ${exec.id} já foi reprocessada com sucesso (execução ${exec.retrySuccessId}).` };\n    const motivo = checarMotivo(args.motivo);\n    if (motivo)\n        return { ok: false, recusa: motivo };\n    return {\n        ok: true,\n        pedido: {\n            acao: 'reprocessar_execucao',\n            alvo_workflow_id: wf.id,\n            alvo_workflow: wf.name,\n            alvo_execucao_id: String(exec.id),\n            motivo: redigir(texto(args.motivo)).slice(0, 500),\n            incidente_id: texto(args.incidente_id) || null,\n        },\n    };\n}\nfunction validarDesativacao(workflows, args) {\n    const termo = texto(args.workflow);\n    const wf = resolverWorkflow(workflows, termo);\n    const alvo = checarAlvo(wf, termo);\n    if (alvo)\n        return { ok: false, recusa: alvo };\n    if (wf.active === false)\n        return { ok: false, recusa: `O workflow \"${wf.name}\" já está desativado.` };\n    const motivo = checarMotivo(args.motivo);\n    if (motivo)\n        return { ok: false, recusa: motivo };\n    return {\n        ok: true,\n        pedido: {\n            acao: 'desativar_workflow',\n            alvo_workflow_id: wf.id,\n            alvo_workflow: wf.name,\n            alvo_execucao_id: null,\n            motivo: redigir(texto(args.motivo)).slice(0, 500),\n            incidente_id: texto(args.incidente_id) || null,\n        },\n    };\n}\nfunction consolidarStatus(checagens) {\n    const fora = checagens.filter((c) => !c.ok).map((c) => c.servico);\n    return {\n        todos_ok: fora.length === 0,\n        fora_do_ar: fora,\n        servicos: checagens.map((c) => ({ ...c, detalhe: c.detalhe ? redigir(c.detalhe).slice(0, 200) : undefined })),\n    };\n}\n\n// ---- regras/aprovacao.ts (gerado de TypeScript; não editar aqui) ----\nconst ESPERA_APROVACAO_HORAS = 4;\nfunction escaparMarkdown(t) {\n    return String(t ?? '').replace(/([_*`\\[])/g, '\\\\$1');\n}\nconst NOME_ACAO = { reprocessar_execucao: 'Reprocessar execução', desativar_workflow: 'Desativar workflow' };\nfunction textoAprovacao(p) {\n    const alvo = p.acao === 'reprocessar_execucao' ? `${p.alvo_workflow} · execução ${p.alvo_execucao_id}` : p.alvo_workflow;\n    const linhas = [\n        `🛂 *Aprovação necessária · pedido #${escaparMarkdown(p.id)}*`,\n        `*Ação:* ${escaparMarkdown(NOME_ACAO[p.acao] ?? p.acao)}`,\n        `*Alvo:* ${escaparMarkdown(alvo)}`,\n        `*Motivo:* ${escaparMarkdown(redigir(String(p.motivo ?? '')).slice(0, 500))}`,\n        `*Solicitante:* ${escaparMarkdown(p.solicitante ?? 'agente')}${p.incidente_id ? ` · incidente #${escaparMarkdown(p.incidente_id)}` : ''}`,\n        '',\n        `Nada foi executado. Expira em ${ESPERA_APROVACAO_HORAS} h sem resposta.`,\n    ];\n    return linhas.join('\\n');\n}\nfunction decisaoDe(saida) {\n    const d = saida?.data ?? {};\n    const r = d.responder ?? {};\n    const aprovador = r.username ? `@${r.username}` : r.firstName || r.first_name || (r.id != null ? String(r.id) : null);\n    if (d.approved === true)\n        return { status: 'aprovada', aprovador: aprovador ?? 'link' };\n    if (d.approved === false)\n        return { status: 'recusada', aprovador: aprovador ?? 'link' };\n    return { status: 'expirada', aprovador: null };\n}\nfunction revalidar(p, workflowAtual, execucao) {\n    const sigla = siglaDe(workflowAtual?.name ?? p.alvo_workflow);\n    if (!SIGLAS_PERMITIDAS.includes(sigla))\n        return { ok: false, motivo: `Workflow \"${p.alvo_workflow}\" fora da lista permitida.` };\n    if (p.acao === 'desativar_workflow') {\n        if (!workflowAtual)\n            return { ok: false, motivo: 'Workflow não encontrado.' };\n        if (workflowAtual.active === false)\n            return { ok: false, motivo: 'O workflow já estava desativado.' };\n        return { ok: true };\n    }\n    if (p.acao === 'reprocessar_execucao') {\n        if (!execucao?.id)\n            return { ok: false, motivo: `Execução ${p.alvo_execucao_id} não encontrada.` };\n        if (String(execucao.workflowId) !== String(p.alvo_workflow_id))\n            return { ok: false, motivo: 'A execução não pertence ao workflow do pedido.' };\n        if (execucao.status !== 'error' && execucao.status !== 'crashed')\n            return { ok: false, motivo: `A execução terminou com status \"${execucao.status}\".` };\n        if (execucao.retrySuccessId)\n            return { ok: false, motivo: `Já reprocessada com sucesso (execução ${execucao.retrySuccessId}).` };\n        return { ok: true };\n    }\n    return { ok: false, motivo: `Ação desconhecida: ${p.acao}.` };\n}\nfunction resultadoDesativacao(resp) {\n    if (resp?.statusCode === 200 && resp.body?.active === false)\n        return { status: 'executada', resultado: 'Workflow desativado.' };\n    return { status: 'falhou', resultado: `Falha ao desativar (HTTP ${resp?.statusCode ?? '?'}): ${redigir(JSON.stringify(resp?.body ?? resp?.error ?? '')).slice(0, 300)}` };\n}\nfunction resultadoReprocessamento(respRetry, nova) {\n    if (respRetry?.statusCode !== 200 || !respRetry.body?.id)\n        return { status: 'falhou', resultado: `Falha ao reprocessar (HTTP ${respRetry?.statusCode ?? '?'}): ${redigir(JSON.stringify(respRetry?.body ?? '')).slice(0, 300)}`, execucao_nova: null };\n    const id = String(respRetry.body.id);\n    const st = nova?.status ?? respRetry.body.status ?? 'desconhecido';\n    if (st === 'success')\n        return { status: 'executada', resultado: `Reprocessada com sucesso: execução ${id}.`, execucao_nova: id };\n    if (st === 'running' || st === 'waiting' || st === 'new')\n        return { status: 'executada', resultado: `Reprocessamento iniciado: execução ${id} (status ${st}).`, execucao_nova: id };\n    return { status: 'falhou', resultado: `O reprocessamento rodou, mas a execução ${id} terminou com status \"${st}\". A causa ainda não foi resolvida.`, execucao_nova: id };\n}\nfunction textoResultado(p, status, resultado, aprovador) {\n    const esc = (t) => String(t ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');\n    const icone = { executada: '✅', falhou: '⚠️', recusada: '❌', expirada: '⌛' };\n    const rotulo = { executada: 'executado', falhou: 'falhou', recusada: 'recusado', expirada: 'expirou sem resposta' };\n    return `${icone[status] ?? '•'} <b>Pedido #${esc(p.id)}</b> ${rotulo[status] ?? esc(status)} · ${esc(NOME_ACAO[p.acao] ?? p.acao)} em ${esc(p.alvo_workflow)}${aprovador ? `\\n<b>Decisão:</b> ${esc(aprovador)}` : ''}\\n${esc(resultado)}`;\n}\nconst LIMIAR_RECORRENCIA = 3;\nfunction deveDiagnosticar(workflow, deveAlertar, incidenteId, ocorrencias) {\n    if (incidenteId === null || incidenteId === undefined || incidenteId === '')\n        return false;\n    if (deveAlertar === false && Number(ocorrencias) !== LIMIAR_RECORRENCIA)\n        return false;\n    return !/^\\[(S\\d{2}(-[A-Z]+)?|SUB|F14-?[AB]?|SPIKE)\\]/i.test(String(workflow ?? ''));\n}\n\n// ---- entrada ----\n\nconst n = $input.first().json;\nreturn [{ json: resultadoReprocessamento($('API: reprocessar execução').first().json, n.statusCode === 200 ? n.body : null) }];"
+      }
+    },
+    {
+      "id": "f8bd6d66-7de7-4afc-8a64-b2ea99bc28d8",
+      "name": "API: desativar workflow",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        3900,
+        460
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "=@@CFG:N8N_URL/api/v1/workflows/{{ $('Carregar pedido').first().json.alvo_workflow_id }}/deactivate",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "n8nApi",
+        "options": {
+          "timeout": 30000,
+          "redirect": {
+            "redirect": {
+              "followRedirects": true,
+              "maxRedirects": 5
+            }
+          },
+          "response": {
+            "response": {
+              "fullResponse": true,
+              "neverError": true
+            }
+          }
+        }
+      },
+      "credentials": {
+        "n8nApi": {
+          "id": "@@CRED:n8nApi",
+          "name": "n8n API (local)"
+        }
+      }
+    },
+    {
+      "id": "e8162294-f35c-4c72-b4e4-87630928b139",
+      "name": "Resultado da desativação",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        4160,
+        460
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "language": "javaScript",
+        "jsCode": "// ---- regras/classificar-erro.ts (gerado de TypeScript; não editar aqui) ----\nconst PADROES_SEGREDO = [\n    [/Bearer\\s+[A-Za-z0-9._\\-]+/gi, 'Bearer ***'],\n    [/(api[_-]?key|token|apikey|access_token|secret|password|senha)([\"'=:\\s]+)([^\\s\"'&,]+)/gi, '$1$2***'],\n    [/AIza[0-9A-Za-z_\\-]{20,}/g, 'AIza***'],\n    [/gsk_[0-9A-Za-z]{20,}/g, 'gsk_***'],\n    [/(ghp|github_pat)_[0-9A-Za-z_]{20,}/g, '$1_***'],\n    [/sk-[0-9A-Za-z\\-_]{16,}/g, 'sk-***'],\n    [/[A-Za-z0-9._%+\\-]+@[A-Za-z0-9.\\-]+\\.[A-Za-z]{2,}/g, '<email>'],\n    [/postgres(ql)?:\\/\\/[^\\s\"']+/gi, 'postgres://***'],\n    [/https:\\/\\/discord(app)?\\.com\\/api\\/webhooks\\/[^\\s\"']+/gi, 'https://discord.com/api/webhooks/***'],\n    [/\\b\\d{3}\\.\\d{3}\\.\\d{3}-\\d{2}\\b/g, '<cpf>'],\n];\nfunction redigir(texto) {\n    let t = String(texto ?? '');\n    for (const [re, sub] of PADROES_SEGREDO)\n        t = t.replace(re, sub);\n    return t.slice(0, 1500);\n}\nfunction classificar(mensagem) {\n    const m = mensagem.toLowerCase();\n    if (/\\b(401|403)\\b|unauthori[sz]ed|forbidden|invalid (api )?key|credential|permission|invalid_grant|token (has )?expired|api key not valid/.test(m))\n        return { causa: 'credencial', severidade: 'alta' };\n    if (/\\b402\\b|payment required|billing|insufficient (balance|funds)|quota exceeded for (the )?billing/.test(m))\n        return { causa: 'saldo', severidade: 'alta' };\n    if (/\\b429\\b|rate.?limit|too many requests|resource.?exhausted|quota/.test(m))\n        return { causa: 'limite', severidade: 'baixa' };\n    if (/timeout|timed out|etimedout|esockettimedout/.test(m))\n        return { causa: 'timeout', severidade: 'media' };\n    if (/econnrefused|enotfound|econnreset|\\b50[0-4]\\b|service unavailable|bad gateway|overloaded|socket hang up/.test(m))\n        return { causa: 'indisponibilidade', severidade: 'media' };\n    if (/validation|invalid|required|missing|cannot read prop|undefined|json|parse|schema|expected/.test(m))\n        return { causa: 'dados', severidade: 'media' };\n    return { causa: 'outro', severidade: 'media' };\n}\nfunction normalizarErro(entrada) {\n    const wf = entrada?.workflow ?? {};\n    const ex = entrada?.execution ?? {};\n    const gatilho = entrada?.trigger ?? {};\n    const erroBruto = ex.error ?? gatilho.error ?? {};\n    const mensagemBruta = [erroBruto.message, erroBruto.description].filter(Boolean).join(' · ') || 'Erro sem mensagem';\n    const mensagem = redigir(mensagemBruta);\n    const no = String(ex.lastNodeExecuted ?? erroBruto?.node?.name ?? 'desconhecido');\n    const { causa, severidade } = classificar(mensagemBruta);\n    return {\n        workflow: String(wf.name ?? 'desconhecido'),\n        workflow_id: String(wf.id ?? ''),\n        no,\n        mensagem,\n        execution_id: String(ex.id ?? ''),\n        url_execucao: String(ex.url ?? ''),\n        modo: String(ex.mode ?? (gatilho.mode ? 'trigger' : '')),\n        causa,\n        severidade,\n        base_assinatura: `${wf.name ?? ''}|${no}|${causa}|${mensagem.replace(/\\d+/g, '#').slice(0, 200)}`,\n    };\n}\nfunction textoAlerta(e, formato) {\n    const icone = e.severidade === 'alta' ? '🔴' : e.severidade === 'media' ? '🟠' : '🟡';\n    if (formato === 'telegram') {\n        return [\n            `${icone} <b>Falha em automação</b> (${e.severidade})`,\n            `<b>Workflow:</b> ${escaparHtml(e.workflow)}`,\n            `<b>Nó:</b> ${escaparHtml(e.no)}`,\n            `<b>Causa:</b> ${e.causa}`,\n            `<b>Mensagem:</b> ${escaparHtml(e.mensagem.slice(0, 500))}`,\n            e.ocorrencias && e.ocorrencias > 1 ? `<b>Ocorrências:</b> ${e.ocorrencias}` : '',\n            e.url_execucao ? `<a href=\"${e.url_execucao}\">Abrir execução</a>` : '',\n        ]\n            .filter(Boolean)\n            .join('\\n');\n    }\n    return [\n        `${icone} **Falha em automação** (${e.severidade})`,\n        `**Workflow:** ${e.workflow}`,\n        `**Nó:** ${e.no}`,\n        `**Causa:** ${e.causa}`,\n        `**Mensagem:** ${e.mensagem.slice(0, 500)}`,\n        e.ocorrencias && e.ocorrencias > 1 ? `**Ocorrências:** ${e.ocorrencias}` : '',\n        e.url_execucao ? `Execução: ${e.url_execucao}` : '',\n    ]\n        .filter(Boolean)\n        .join('\\n');\n}\nfunction escaparHtml(s) {\n    return String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');\n}\n\n// ---- regras/ops-ferramentas.ts (gerado de TypeScript; não editar aqui) ----\nconst SIGLAS_PERMITIDAS = ['F01', 'F06', 'F07', 'F07-SLA', 'AV-1', 'AV-1R', 'AV-2', 'AV-3', 'AV-4', 'DEMO', 'DEMO-EST'];\nconst LIMITES = { horasPadrao: 24, horasMax: 168, limitePadrao: 20, limiteMax: 50 };\nfunction siglaDe(nome) {\n    const m = String(nome ?? '').match(/^\\[([A-Za-z0-9-]+)\\]/);\n    return m ? m[1].toUpperCase() : '';\n}\nfunction inteiro(valor, padrao, min, max) {\n    const n = Number(valor);\n    if (valor === null || valor === undefined || valor === '' || !Number.isFinite(n))\n        return padrao;\n    return Math.min(max, Math.max(min, Math.round(n)));\n}\nconst texto = (v) => (v === null || v === undefined ? '' : String(v).trim());\nfunction resolverWorkflow(workflows, termo) {\n    const t = texto(termo);\n    if (!t)\n        return null;\n    const tl = t.toLowerCase();\n    return (workflows.find((w) => w.id === t) ??\n        workflows.find((w) => siglaDe(w.name) === t.toUpperCase().replace(/^\\[|\\]$/g, '')) ??\n        workflows.find((w) => w.name.toLowerCase() === tl) ??\n        workflows.find((w) => w.name.toLowerCase().includes(tl)) ??\n        null);\n}\nfunction duracaoMs(e) {\n    const a = Date.parse(String(e.startedAt ?? ''));\n    const b = Date.parse(String(e.stoppedAt ?? ''));\n    return Number.isFinite(a) && Number.isFinite(b) && b >= a ? b - a : null;\n}\nfunction percentil(valores, p) {\n    if (!valores.length)\n        return null;\n    const v = [...valores].sort((x, y) => x - y);\n    return v[Math.min(v.length - 1, Math.max(0, Math.ceil((p / 100) * v.length) - 1))];\n}\nfunction filtrar(execs, wf, horas, agora) {\n    const desde = agora - horas * 3600_000;\n    return execs.filter((e) => (!wf || e.workflowId === wf.id) && Date.parse(String(e.startedAt ?? '')) >= desde);\n}\nfunction erroDeFiltro(termo, wf) {\n    return texto(termo) && !wf ? `Workflow \"${texto(termo)}\" não encontrado. Use a sigla (ex.: F07) ou parte do nome.` : null;\n}\nfunction listarExecucoes(execs, workflows, args, agora) {\n    const wf = resolverWorkflow(workflows, args.workflow);\n    const erro = erroDeFiltro(args.workflow, wf);\n    if (erro)\n        return { erro };\n    const horas = inteiro(args.horas, LIMITES.horasPadrao, 1, LIMITES.horasMax);\n    const limite = inteiro(args.limite, LIMITES.limitePadrao, 1, LIMITES.limiteMax);\n    const status = texto(args.status).toLowerCase();\n    const nomes = new Map(workflows.map((w) => [w.id, w.name]));\n    const lista = filtrar(execs, wf, horas, agora)\n        .filter((e) => !status || e.status === status)\n        .sort((a, b) => Date.parse(String(b.startedAt)) - Date.parse(String(a.startedAt)));\n    return {\n        periodo_horas: horas,\n        filtro: { workflow: wf?.name ?? 'todos', status: status || 'todos' },\n        total: lista.length,\n        execucoes: lista.slice(0, limite).map((e) => ({\n            execution_id: String(e.id),\n            workflow: nomes.get(e.workflowId) ?? e.workflowId,\n            status: e.status,\n            inicio: e.startedAt ?? null,\n            duracao_ms: duracaoMs(e),\n            modo: e.mode ?? null,\n            reprocessamento_de: e.retryOf ?? null,\n        })),\n    };\n}\nfunction metricasWorkflow(execs, workflows, args, agora) {\n    const wf = resolverWorkflow(workflows, args.workflow);\n    const erro = erroDeFiltro(args.workflow, wf);\n    if (erro)\n        return { erro };\n    const horas = inteiro(args.horas, LIMITES.horasPadrao, 1, LIMITES.horasMax);\n    const grupos = new Map();\n    for (const e of filtrar(execs, wf, horas, agora)) {\n        if (!grupos.has(e.workflowId))\n            grupos.set(e.workflowId, []);\n        grupos.get(e.workflowId).push(e);\n    }\n    const nomes = new Map(workflows.map((w) => [w.id, w.name]));\n    const porWorkflow = [...grupos.entries()].map(([id, lista]) => {\n        const fim = lista.filter((e) => e.status === 'success' || e.status === 'error' || e.status === 'crashed');\n        const sucesso = lista.filter((e) => e.status === 'success').length;\n        const falhas = lista.filter((e) => e.status === 'error' || e.status === 'crashed');\n        const duracoes = fim.map(duracaoMs).filter((d) => d !== null);\n        const ultimaFalha = falhas.sort((a, b) => Date.parse(String(b.startedAt)) - Date.parse(String(a.startedAt)))[0];\n        return {\n            workflow: nomes.get(id) ?? id,\n            execucoes: lista.length,\n            sucesso,\n            erro: falhas.length,\n            em_andamento_ou_espera: lista.length - fim.length,\n            taxa_sucesso: fim.length ? Math.round((sucesso / fim.length) * 1000) / 10 : null,\n            duracao_p50_ms: percentil(duracoes, 50),\n            duracao_p95_ms: percentil(duracoes, 95),\n            ultima_falha: ultimaFalha ? { execution_id: String(ultimaFalha.id), inicio: ultimaFalha.startedAt ?? null } : null,\n        };\n    });\n    porWorkflow.sort((a, b) => b.erro - a.erro || b.execucoes - a.execucoes);\n    const total = porWorkflow.reduce((s, w) => s + w.execucoes, 0);\n    const erros = porWorkflow.reduce((s, w) => s + w.erro, 0);\n    const sucessos = porWorkflow.reduce((s, w) => s + w.sucesso, 0);\n    return {\n        periodo_horas: horas,\n        filtro: { workflow: wf?.name ?? 'todos' },\n        total_execucoes: total,\n        total_erros: erros,\n        taxa_sucesso_geral: sucessos + erros ? Math.round((sucessos / (sucessos + erros)) * 1000) / 10 : null,\n        por_workflow: porWorkflow,\n    };\n}\nfunction resumirExecucao(x) {\n    if (!x || !x.id)\n        return { erro: 'Execução não encontrada.' };\n    const rd = x.data?.resultData ?? {};\n    const nos = Object.entries(rd.runData ?? {}).map(([no, runs]) => {\n        const ultimo = runs[runs.length - 1] ?? {};\n        const saida = ultimo.data?.main?.[0];\n        return {\n            no,\n            status: ultimo.executionStatus ?? (ultimo.error ? 'error' : 'success'),\n            duracao_ms: ultimo.executionTime ?? null,\n            itens_saida: Array.isArray(saida) ? saida.length : null,\n            execucoes_do_no: runs.length,\n            erro: ultimo.error ? redigir([ultimo.error.message, ultimo.error.description].filter(Boolean).join(' · ')) : undefined,\n        };\n    });\n    const erroBruto = rd.error ? [rd.error.message, rd.error.description].filter(Boolean).join(' · ') : '';\n    const noErro = rd.error?.node?.name ?? nos.find((n) => n.status === 'error')?.no ?? null;\n    return {\n        execution_id: String(x.id),\n        workflow: x.workflowData?.name ?? x.workflowId,\n        workflow_id: x.workflowId,\n        status: x.status,\n        modo: x.mode ?? null,\n        inicio: x.startedAt ?? null,\n        fim: x.stoppedAt ?? null,\n        duracao_ms: duracaoMs(x),\n        reprocessamento_de: x.retryOf ?? null,\n        ultimo_no: rd.lastNodeExecuted ?? null,\n        erro: erroBruto ? { no: noErro, mensagem: redigir(erroBruto), ...classificar(erroBruto) } : null,\n        nos,\n    };\n}\nfunction formatarIncidentes(linhas, args) {\n    const lista = linhas.filter((l) => l && l.id !== undefined && l.id !== null);\n    return {\n        filtro: { texto: texto(args.texto) || null, causa: texto(args.causa) || null, workflow: texto(args.workflow) || null, dias: inteiro(args.dias, 30, 1, 365) },\n        total: lista.length,\n        incidentes: lista.map((l) => ({\n            incidente_id: String(l.id),\n            workflow: l.workflow,\n            no: l.no,\n            causa: l.causa,\n            severidade: l.severidade,\n            mensagem: redigir(String(l.mensagem ?? '')).slice(0, 300),\n            ocorrencias: Number(l.ocorrencias ?? 1),\n            primeira_em: l.primeira_em ?? l.criado_em ?? null,\n            ultima_em: l.ultima_em ?? null,\n            ultima_execucao_id: l.ultima_execucao_id ?? null,\n        })),\n    };\n}\nfunction checarAlvo(wf, termo) {\n    if (!wf)\n        return `Workflow \"${termo}\" não encontrado.`;\n    const sigla = siglaDe(wf.name);\n    if (!SIGLAS_PERMITIDAS.includes(sigla))\n        return `Ação não permitida em \"${wf.name}\": só os workflows monitorados (${SIGLAS_PERMITIDAS.join(', ')}) podem ser reprocessados ou desativados.`;\n    return null;\n}\nfunction checarMotivo(motivo) {\n    return texto(motivo).length < 10 ? 'Informe o motivo do pedido (mínimo 10 caracteres), citando a evidência.' : null;\n}\nfunction validarReprocessamento(exec, workflows, args) {\n    if (!exec || !exec.id)\n        return { ok: false, recusa: `Execução \"${texto(args.execution_id)}\" não encontrada.` };\n    const wf = workflows.find((w) => w.id === exec.workflowId) ?? { id: exec.workflowId, name: exec.workflowData?.name ?? '' };\n    const alvo = checarAlvo(wf, exec.workflowId);\n    if (alvo)\n        return { ok: false, recusa: alvo };\n    if (exec.status !== 'error' && exec.status !== 'crashed')\n        return { ok: false, recusa: `A execução ${exec.id} terminou com status \"${exec.status}\"; só execuções com erro podem ser reprocessadas.` };\n    if (exec.retrySuccessId)\n        return { ok: false, recusa: `A execução ${exec.id} já foi reprocessada com sucesso (execução ${exec.retrySuccessId}).` };\n    const motivo = checarMotivo(args.motivo);\n    if (motivo)\n        return { ok: false, recusa: motivo };\n    return {\n        ok: true,\n        pedido: {\n            acao: 'reprocessar_execucao',\n            alvo_workflow_id: wf.id,\n            alvo_workflow: wf.name,\n            alvo_execucao_id: String(exec.id),\n            motivo: redigir(texto(args.motivo)).slice(0, 500),\n            incidente_id: texto(args.incidente_id) || null,\n        },\n    };\n}\nfunction validarDesativacao(workflows, args) {\n    const termo = texto(args.workflow);\n    const wf = resolverWorkflow(workflows, termo);\n    const alvo = checarAlvo(wf, termo);\n    if (alvo)\n        return { ok: false, recusa: alvo };\n    if (wf.active === false)\n        return { ok: false, recusa: `O workflow \"${wf.name}\" já está desativado.` };\n    const motivo = checarMotivo(args.motivo);\n    if (motivo)\n        return { ok: false, recusa: motivo };\n    return {\n        ok: true,\n        pedido: {\n            acao: 'desativar_workflow',\n            alvo_workflow_id: wf.id,\n            alvo_workflow: wf.name,\n            alvo_execucao_id: null,\n            motivo: redigir(texto(args.motivo)).slice(0, 500),\n            incidente_id: texto(args.incidente_id) || null,\n        },\n    };\n}\nfunction consolidarStatus(checagens) {\n    const fora = checagens.filter((c) => !c.ok).map((c) => c.servico);\n    return {\n        todos_ok: fora.length === 0,\n        fora_do_ar: fora,\n        servicos: checagens.map((c) => ({ ...c, detalhe: c.detalhe ? redigir(c.detalhe).slice(0, 200) : undefined })),\n    };\n}\n\n// ---- regras/aprovacao.ts (gerado de TypeScript; não editar aqui) ----\nconst ESPERA_APROVACAO_HORAS = 4;\nfunction escaparMarkdown(t) {\n    return String(t ?? '').replace(/([_*`\\[])/g, '\\\\$1');\n}\nconst NOME_ACAO = { reprocessar_execucao: 'Reprocessar execução', desativar_workflow: 'Desativar workflow' };\nfunction textoAprovacao(p) {\n    const alvo = p.acao === 'reprocessar_execucao' ? `${p.alvo_workflow} · execução ${p.alvo_execucao_id}` : p.alvo_workflow;\n    const linhas = [\n        `🛂 *Aprovação necessária · pedido #${escaparMarkdown(p.id)}*`,\n        `*Ação:* ${escaparMarkdown(NOME_ACAO[p.acao] ?? p.acao)}`,\n        `*Alvo:* ${escaparMarkdown(alvo)}`,\n        `*Motivo:* ${escaparMarkdown(redigir(String(p.motivo ?? '')).slice(0, 500))}`,\n        `*Solicitante:* ${escaparMarkdown(p.solicitante ?? 'agente')}${p.incidente_id ? ` · incidente #${escaparMarkdown(p.incidente_id)}` : ''}`,\n        '',\n        `Nada foi executado. Expira em ${ESPERA_APROVACAO_HORAS} h sem resposta.`,\n    ];\n    return linhas.join('\\n');\n}\nfunction decisaoDe(saida) {\n    const d = saida?.data ?? {};\n    const r = d.responder ?? {};\n    const aprovador = r.username ? `@${r.username}` : r.firstName || r.first_name || (r.id != null ? String(r.id) : null);\n    if (d.approved === true)\n        return { status: 'aprovada', aprovador: aprovador ?? 'link' };\n    if (d.approved === false)\n        return { status: 'recusada', aprovador: aprovador ?? 'link' };\n    return { status: 'expirada', aprovador: null };\n}\nfunction revalidar(p, workflowAtual, execucao) {\n    const sigla = siglaDe(workflowAtual?.name ?? p.alvo_workflow);\n    if (!SIGLAS_PERMITIDAS.includes(sigla))\n        return { ok: false, motivo: `Workflow \"${p.alvo_workflow}\" fora da lista permitida.` };\n    if (p.acao === 'desativar_workflow') {\n        if (!workflowAtual)\n            return { ok: false, motivo: 'Workflow não encontrado.' };\n        if (workflowAtual.active === false)\n            return { ok: false, motivo: 'O workflow já estava desativado.' };\n        return { ok: true };\n    }\n    if (p.acao === 'reprocessar_execucao') {\n        if (!execucao?.id)\n            return { ok: false, motivo: `Execução ${p.alvo_execucao_id} não encontrada.` };\n        if (String(execucao.workflowId) !== String(p.alvo_workflow_id))\n            return { ok: false, motivo: 'A execução não pertence ao workflow do pedido.' };\n        if (execucao.status !== 'error' && execucao.status !== 'crashed')\n            return { ok: false, motivo: `A execução terminou com status \"${execucao.status}\".` };\n        if (execucao.retrySuccessId)\n            return { ok: false, motivo: `Já reprocessada com sucesso (execução ${execucao.retrySuccessId}).` };\n        return { ok: true };\n    }\n    return { ok: false, motivo: `Ação desconhecida: ${p.acao}.` };\n}\nfunction resultadoDesativacao(resp) {\n    if (resp?.statusCode === 200 && resp.body?.active === false)\n        return { status: 'executada', resultado: 'Workflow desativado.' };\n    return { status: 'falhou', resultado: `Falha ao desativar (HTTP ${resp?.statusCode ?? '?'}): ${redigir(JSON.stringify(resp?.body ?? resp?.error ?? '')).slice(0, 300)}` };\n}\nfunction resultadoReprocessamento(respRetry, nova) {\n    if (respRetry?.statusCode !== 200 || !respRetry.body?.id)\n        return { status: 'falhou', resultado: `Falha ao reprocessar (HTTP ${respRetry?.statusCode ?? '?'}): ${redigir(JSON.stringify(respRetry?.body ?? '')).slice(0, 300)}`, execucao_nova: null };\n    const id = String(respRetry.body.id);\n    const st = nova?.status ?? respRetry.body.status ?? 'desconhecido';\n    if (st === 'success')\n        return { status: 'executada', resultado: `Reprocessada com sucesso: execução ${id}.`, execucao_nova: id };\n    if (st === 'running' || st === 'waiting' || st === 'new')\n        return { status: 'executada', resultado: `Reprocessamento iniciado: execução ${id} (status ${st}).`, execucao_nova: id };\n    return { status: 'falhou', resultado: `O reprocessamento rodou, mas a execução ${id} terminou com status \"${st}\". A causa ainda não foi resolvida.`, execucao_nova: id };\n}\nfunction textoResultado(p, status, resultado, aprovador) {\n    const esc = (t) => String(t ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');\n    const icone = { executada: '✅', falhou: '⚠️', recusada: '❌', expirada: '⌛' };\n    const rotulo = { executada: 'executado', falhou: 'falhou', recusada: 'recusado', expirada: 'expirou sem resposta' };\n    return `${icone[status] ?? '•'} <b>Pedido #${esc(p.id)}</b> ${rotulo[status] ?? esc(status)} · ${esc(NOME_ACAO[p.acao] ?? p.acao)} em ${esc(p.alvo_workflow)}${aprovador ? `\\n<b>Decisão:</b> ${esc(aprovador)}` : ''}\\n${esc(resultado)}`;\n}\nconst LIMIAR_RECORRENCIA = 3;\nfunction deveDiagnosticar(workflow, deveAlertar, incidenteId, ocorrencias) {\n    if (incidenteId === null || incidenteId === undefined || incidenteId === '')\n        return false;\n    if (deveAlertar === false && Number(ocorrencias) !== LIMIAR_RECORRENCIA)\n        return false;\n    return !/^\\[(S\\d{2}(-[A-Z]+)?|SUB|F14-?[AB]?|SPIKE)\\]/i.test(String(workflow ?? ''));\n}\n\n// ---- entrada ----\n\nreturn [{ json: resultadoDesativacao($input.first().json) }];"
+      }
+    },
+    {
+      "id": "bc92fe22-bdec-41b0-9990-5276cf24fdca",
+      "name": "Não executar",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        3900,
+        620
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "language": "javaScript",
+        "jsCode": "return [{ json: { status: 'falhou', resultado: 'Não executado: ' + $json.motivo } }];"
+      }
+    },
+    {
+      "id": "ac02877e-fd18-43ad-af21-8e7c044bf8ef",
+      "name": "Registrar resultado",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        4940,
+        300
+      ],
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "update acoes_aprovacao set status = $2, resultado = $3, executado_em = now() where id::text = $1 returning id;",
+        "options": {
+          "queryReplacement": "={{ [ $('Carregar pedido').first().json.id, $json.status, $json.resultado ] }}"
+        }
+      },
+      "credentials": {
+        "postgres": {
+          "id": "@@CRED:supabase",
+          "name": "Supabase Postgres"
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 3000,
+      "alwaysOutputData": true
+    },
+    {
+      "id": "75df793a-7f1f-4c55-9ef8-ffd92281cd05",
+      "name": "Texto do resultado",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        5200,
+        300
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "language": "javaScript",
+        "jsCode": "// ---- regras/classificar-erro.ts (gerado de TypeScript; não editar aqui) ----\nconst PADROES_SEGREDO = [\n    [/Bearer\\s+[A-Za-z0-9._\\-]+/gi, 'Bearer ***'],\n    [/(api[_-]?key|token|apikey|access_token|secret|password|senha)([\"'=:\\s]+)([^\\s\"'&,]+)/gi, '$1$2***'],\n    [/AIza[0-9A-Za-z_\\-]{20,}/g, 'AIza***'],\n    [/gsk_[0-9A-Za-z]{20,}/g, 'gsk_***'],\n    [/(ghp|github_pat)_[0-9A-Za-z_]{20,}/g, '$1_***'],\n    [/sk-[0-9A-Za-z\\-_]{16,}/g, 'sk-***'],\n    [/[A-Za-z0-9._%+\\-]+@[A-Za-z0-9.\\-]+\\.[A-Za-z]{2,}/g, '<email>'],\n    [/postgres(ql)?:\\/\\/[^\\s\"']+/gi, 'postgres://***'],\n    [/https:\\/\\/discord(app)?\\.com\\/api\\/webhooks\\/[^\\s\"']+/gi, 'https://discord.com/api/webhooks/***'],\n    [/\\b\\d{3}\\.\\d{3}\\.\\d{3}-\\d{2}\\b/g, '<cpf>'],\n];\nfunction redigir(texto) {\n    let t = String(texto ?? '');\n    for (const [re, sub] of PADROES_SEGREDO)\n        t = t.replace(re, sub);\n    return t.slice(0, 1500);\n}\nfunction classificar(mensagem) {\n    const m = mensagem.toLowerCase();\n    if (/\\b(401|403)\\b|unauthori[sz]ed|forbidden|invalid (api )?key|credential|permission|invalid_grant|token (has )?expired|api key not valid/.test(m))\n        return { causa: 'credencial', severidade: 'alta' };\n    if (/\\b402\\b|payment required|billing|insufficient (balance|funds)|quota exceeded for (the )?billing/.test(m))\n        return { causa: 'saldo', severidade: 'alta' };\n    if (/\\b429\\b|rate.?limit|too many requests|resource.?exhausted|quota/.test(m))\n        return { causa: 'limite', severidade: 'baixa' };\n    if (/timeout|timed out|etimedout|esockettimedout/.test(m))\n        return { causa: 'timeout', severidade: 'media' };\n    if (/econnrefused|enotfound|econnreset|\\b50[0-4]\\b|service unavailable|bad gateway|overloaded|socket hang up/.test(m))\n        return { causa: 'indisponibilidade', severidade: 'media' };\n    if (/validation|invalid|required|missing|cannot read prop|undefined|json|parse|schema|expected/.test(m))\n        return { causa: 'dados', severidade: 'media' };\n    return { causa: 'outro', severidade: 'media' };\n}\nfunction normalizarErro(entrada) {\n    const wf = entrada?.workflow ?? {};\n    const ex = entrada?.execution ?? {};\n    const gatilho = entrada?.trigger ?? {};\n    const erroBruto = ex.error ?? gatilho.error ?? {};\n    const mensagemBruta = [erroBruto.message, erroBruto.description].filter(Boolean).join(' · ') || 'Erro sem mensagem';\n    const mensagem = redigir(mensagemBruta);\n    const no = String(ex.lastNodeExecuted ?? erroBruto?.node?.name ?? 'desconhecido');\n    const { causa, severidade } = classificar(mensagemBruta);\n    return {\n        workflow: String(wf.name ?? 'desconhecido'),\n        workflow_id: String(wf.id ?? ''),\n        no,\n        mensagem,\n        execution_id: String(ex.id ?? ''),\n        url_execucao: String(ex.url ?? ''),\n        modo: String(ex.mode ?? (gatilho.mode ? 'trigger' : '')),\n        causa,\n        severidade,\n        base_assinatura: `${wf.name ?? ''}|${no}|${causa}|${mensagem.replace(/\\d+/g, '#').slice(0, 200)}`,\n    };\n}\nfunction textoAlerta(e, formato) {\n    const icone = e.severidade === 'alta' ? '🔴' : e.severidade === 'media' ? '🟠' : '🟡';\n    if (formato === 'telegram') {\n        return [\n            `${icone} <b>Falha em automação</b> (${e.severidade})`,\n            `<b>Workflow:</b> ${escaparHtml(e.workflow)}`,\n            `<b>Nó:</b> ${escaparHtml(e.no)}`,\n            `<b>Causa:</b> ${e.causa}`,\n            `<b>Mensagem:</b> ${escaparHtml(e.mensagem.slice(0, 500))}`,\n            e.ocorrencias && e.ocorrencias > 1 ? `<b>Ocorrências:</b> ${e.ocorrencias}` : '',\n            e.url_execucao ? `<a href=\"${e.url_execucao}\">Abrir execução</a>` : '',\n        ]\n            .filter(Boolean)\n            .join('\\n');\n    }\n    return [\n        `${icone} **Falha em automação** (${e.severidade})`,\n        `**Workflow:** ${e.workflow}`,\n        `**Nó:** ${e.no}`,\n        `**Causa:** ${e.causa}`,\n        `**Mensagem:** ${e.mensagem.slice(0, 500)}`,\n        e.ocorrencias && e.ocorrencias > 1 ? `**Ocorrências:** ${e.ocorrencias}` : '',\n        e.url_execucao ? `Execução: ${e.url_execucao}` : '',\n    ]\n        .filter(Boolean)\n        .join('\\n');\n}\nfunction escaparHtml(s) {\n    return String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');\n}\n\n// ---- regras/ops-ferramentas.ts (gerado de TypeScript; não editar aqui) ----\nconst SIGLAS_PERMITIDAS = ['F01', 'F06', 'F07', 'F07-SLA', 'AV-1', 'AV-1R', 'AV-2', 'AV-3', 'AV-4', 'DEMO', 'DEMO-EST'];\nconst LIMITES = { horasPadrao: 24, horasMax: 168, limitePadrao: 20, limiteMax: 50 };\nfunction siglaDe(nome) {\n    const m = String(nome ?? '').match(/^\\[([A-Za-z0-9-]+)\\]/);\n    return m ? m[1].toUpperCase() : '';\n}\nfunction inteiro(valor, padrao, min, max) {\n    const n = Number(valor);\n    if (valor === null || valor === undefined || valor === '' || !Number.isFinite(n))\n        return padrao;\n    return Math.min(max, Math.max(min, Math.round(n)));\n}\nconst texto = (v) => (v === null || v === undefined ? '' : String(v).trim());\nfunction resolverWorkflow(workflows, termo) {\n    const t = texto(termo);\n    if (!t)\n        return null;\n    const tl = t.toLowerCase();\n    return (workflows.find((w) => w.id === t) ??\n        workflows.find((w) => siglaDe(w.name) === t.toUpperCase().replace(/^\\[|\\]$/g, '')) ??\n        workflows.find((w) => w.name.toLowerCase() === tl) ??\n        workflows.find((w) => w.name.toLowerCase().includes(tl)) ??\n        null);\n}\nfunction duracaoMs(e) {\n    const a = Date.parse(String(e.startedAt ?? ''));\n    const b = Date.parse(String(e.stoppedAt ?? ''));\n    return Number.isFinite(a) && Number.isFinite(b) && b >= a ? b - a : null;\n}\nfunction percentil(valores, p) {\n    if (!valores.length)\n        return null;\n    const v = [...valores].sort((x, y) => x - y);\n    return v[Math.min(v.length - 1, Math.max(0, Math.ceil((p / 100) * v.length) - 1))];\n}\nfunction filtrar(execs, wf, horas, agora) {\n    const desde = agora - horas * 3600_000;\n    return execs.filter((e) => (!wf || e.workflowId === wf.id) && Date.parse(String(e.startedAt ?? '')) >= desde);\n}\nfunction erroDeFiltro(termo, wf) {\n    return texto(termo) && !wf ? `Workflow \"${texto(termo)}\" não encontrado. Use a sigla (ex.: F07) ou parte do nome.` : null;\n}\nfunction listarExecucoes(execs, workflows, args, agora) {\n    const wf = resolverWorkflow(workflows, args.workflow);\n    const erro = erroDeFiltro(args.workflow, wf);\n    if (erro)\n        return { erro };\n    const horas = inteiro(args.horas, LIMITES.horasPadrao, 1, LIMITES.horasMax);\n    const limite = inteiro(args.limite, LIMITES.limitePadrao, 1, LIMITES.limiteMax);\n    const status = texto(args.status).toLowerCase();\n    const nomes = new Map(workflows.map((w) => [w.id, w.name]));\n    const lista = filtrar(execs, wf, horas, agora)\n        .filter((e) => !status || e.status === status)\n        .sort((a, b) => Date.parse(String(b.startedAt)) - Date.parse(String(a.startedAt)));\n    return {\n        periodo_horas: horas,\n        filtro: { workflow: wf?.name ?? 'todos', status: status || 'todos' },\n        total: lista.length,\n        execucoes: lista.slice(0, limite).map((e) => ({\n            execution_id: String(e.id),\n            workflow: nomes.get(e.workflowId) ?? e.workflowId,\n            status: e.status,\n            inicio: e.startedAt ?? null,\n            duracao_ms: duracaoMs(e),\n            modo: e.mode ?? null,\n            reprocessamento_de: e.retryOf ?? null,\n        })),\n    };\n}\nfunction metricasWorkflow(execs, workflows, args, agora) {\n    const wf = resolverWorkflow(workflows, args.workflow);\n    const erro = erroDeFiltro(args.workflow, wf);\n    if (erro)\n        return { erro };\n    const horas = inteiro(args.horas, LIMITES.horasPadrao, 1, LIMITES.horasMax);\n    const grupos = new Map();\n    for (const e of filtrar(execs, wf, horas, agora)) {\n        if (!grupos.has(e.workflowId))\n            grupos.set(e.workflowId, []);\n        grupos.get(e.workflowId).push(e);\n    }\n    const nomes = new Map(workflows.map((w) => [w.id, w.name]));\n    const porWorkflow = [...grupos.entries()].map(([id, lista]) => {\n        const fim = lista.filter((e) => e.status === 'success' || e.status === 'error' || e.status === 'crashed');\n        const sucesso = lista.filter((e) => e.status === 'success').length;\n        const falhas = lista.filter((e) => e.status === 'error' || e.status === 'crashed');\n        const duracoes = fim.map(duracaoMs).filter((d) => d !== null);\n        const ultimaFalha = falhas.sort((a, b) => Date.parse(String(b.startedAt)) - Date.parse(String(a.startedAt)))[0];\n        return {\n            workflow: nomes.get(id) ?? id,\n            execucoes: lista.length,\n            sucesso,\n            erro: falhas.length,\n            em_andamento_ou_espera: lista.length - fim.length,\n            taxa_sucesso: fim.length ? Math.round((sucesso / fim.length) * 1000) / 10 : null,\n            duracao_p50_ms: percentil(duracoes, 50),\n            duracao_p95_ms: percentil(duracoes, 95),\n            ultima_falha: ultimaFalha ? { execution_id: String(ultimaFalha.id), inicio: ultimaFalha.startedAt ?? null } : null,\n        };\n    });\n    porWorkflow.sort((a, b) => b.erro - a.erro || b.execucoes - a.execucoes);\n    const total = porWorkflow.reduce((s, w) => s + w.execucoes, 0);\n    const erros = porWorkflow.reduce((s, w) => s + w.erro, 0);\n    const sucessos = porWorkflow.reduce((s, w) => s + w.sucesso, 0);\n    return {\n        periodo_horas: horas,\n        filtro: { workflow: wf?.name ?? 'todos' },\n        total_execucoes: total,\n        total_erros: erros,\n        taxa_sucesso_geral: sucessos + erros ? Math.round((sucessos / (sucessos + erros)) * 1000) / 10 : null,\n        por_workflow: porWorkflow,\n    };\n}\nfunction resumirExecucao(x) {\n    if (!x || !x.id)\n        return { erro: 'Execução não encontrada.' };\n    const rd = x.data?.resultData ?? {};\n    const nos = Object.entries(rd.runData ?? {}).map(([no, runs]) => {\n        const ultimo = runs[runs.length - 1] ?? {};\n        const saida = ultimo.data?.main?.[0];\n        return {\n            no,\n            status: ultimo.executionStatus ?? (ultimo.error ? 'error' : 'success'),\n            duracao_ms: ultimo.executionTime ?? null,\n            itens_saida: Array.isArray(saida) ? saida.length : null,\n            execucoes_do_no: runs.length,\n            erro: ultimo.error ? redigir([ultimo.error.message, ultimo.error.description].filter(Boolean).join(' · ')) : undefined,\n        };\n    });\n    const erroBruto = rd.error ? [rd.error.message, rd.error.description].filter(Boolean).join(' · ') : '';\n    const noErro = rd.error?.node?.name ?? nos.find((n) => n.status === 'error')?.no ?? null;\n    return {\n        execution_id: String(x.id),\n        workflow: x.workflowData?.name ?? x.workflowId,\n        workflow_id: x.workflowId,\n        status: x.status,\n        modo: x.mode ?? null,\n        inicio: x.startedAt ?? null,\n        fim: x.stoppedAt ?? null,\n        duracao_ms: duracaoMs(x),\n        reprocessamento_de: x.retryOf ?? null,\n        ultimo_no: rd.lastNodeExecuted ?? null,\n        erro: erroBruto ? { no: noErro, mensagem: redigir(erroBruto), ...classificar(erroBruto) } : null,\n        nos,\n    };\n}\nfunction formatarIncidentes(linhas, args) {\n    const lista = linhas.filter((l) => l && l.id !== undefined && l.id !== null);\n    return {\n        filtro: { texto: texto(args.texto) || null, causa: texto(args.causa) || null, workflow: texto(args.workflow) || null, dias: inteiro(args.dias, 30, 1, 365) },\n        total: lista.length,\n        incidentes: lista.map((l) => ({\n            incidente_id: String(l.id),\n            workflow: l.workflow,\n            no: l.no,\n            causa: l.causa,\n            severidade: l.severidade,\n            mensagem: redigir(String(l.mensagem ?? '')).slice(0, 300),\n            ocorrencias: Number(l.ocorrencias ?? 1),\n            primeira_em: l.primeira_em ?? l.criado_em ?? null,\n            ultima_em: l.ultima_em ?? null,\n            ultima_execucao_id: l.ultima_execucao_id ?? null,\n        })),\n    };\n}\nfunction checarAlvo(wf, termo) {\n    if (!wf)\n        return `Workflow \"${termo}\" não encontrado.`;\n    const sigla = siglaDe(wf.name);\n    if (!SIGLAS_PERMITIDAS.includes(sigla))\n        return `Ação não permitida em \"${wf.name}\": só os workflows monitorados (${SIGLAS_PERMITIDAS.join(', ')}) podem ser reprocessados ou desativados.`;\n    return null;\n}\nfunction checarMotivo(motivo) {\n    return texto(motivo).length < 10 ? 'Informe o motivo do pedido (mínimo 10 caracteres), citando a evidência.' : null;\n}\nfunction validarReprocessamento(exec, workflows, args) {\n    if (!exec || !exec.id)\n        return { ok: false, recusa: `Execução \"${texto(args.execution_id)}\" não encontrada.` };\n    const wf = workflows.find((w) => w.id === exec.workflowId) ?? { id: exec.workflowId, name: exec.workflowData?.name ?? '' };\n    const alvo = checarAlvo(wf, exec.workflowId);\n    if (alvo)\n        return { ok: false, recusa: alvo };\n    if (exec.status !== 'error' && exec.status !== 'crashed')\n        return { ok: false, recusa: `A execução ${exec.id} terminou com status \"${exec.status}\"; só execuções com erro podem ser reprocessadas.` };\n    if (exec.retrySuccessId)\n        return { ok: false, recusa: `A execução ${exec.id} já foi reprocessada com sucesso (execução ${exec.retrySuccessId}).` };\n    const motivo = checarMotivo(args.motivo);\n    if (motivo)\n        return { ok: false, recusa: motivo };\n    return {\n        ok: true,\n        pedido: {\n            acao: 'reprocessar_execucao',\n            alvo_workflow_id: wf.id,\n            alvo_workflow: wf.name,\n            alvo_execucao_id: String(exec.id),\n            motivo: redigir(texto(args.motivo)).slice(0, 500),\n            incidente_id: texto(args.incidente_id) || null,\n        },\n    };\n}\nfunction validarDesativacao(workflows, args) {\n    const termo = texto(args.workflow);\n    const wf = resolverWorkflow(workflows, termo);\n    const alvo = checarAlvo(wf, termo);\n    if (alvo)\n        return { ok: false, recusa: alvo };\n    if (wf.active === false)\n        return { ok: false, recusa: `O workflow \"${wf.name}\" já está desativado.` };\n    const motivo = checarMotivo(args.motivo);\n    if (motivo)\n        return { ok: false, recusa: motivo };\n    return {\n        ok: true,\n        pedido: {\n            acao: 'desativar_workflow',\n            alvo_workflow_id: wf.id,\n            alvo_workflow: wf.name,\n            alvo_execucao_id: null,\n            motivo: redigir(texto(args.motivo)).slice(0, 500),\n            incidente_id: texto(args.incidente_id) || null,\n        },\n    };\n}\nfunction consolidarStatus(checagens) {\n    const fora = checagens.filter((c) => !c.ok).map((c) => c.servico);\n    return {\n        todos_ok: fora.length === 0,\n        fora_do_ar: fora,\n        servicos: checagens.map((c) => ({ ...c, detalhe: c.detalhe ? redigir(c.detalhe).slice(0, 200) : undefined })),\n    };\n}\n\n// ---- regras/aprovacao.ts (gerado de TypeScript; não editar aqui) ----\nconst ESPERA_APROVACAO_HORAS = 4;\nfunction escaparMarkdown(t) {\n    return String(t ?? '').replace(/([_*`\\[])/g, '\\\\$1');\n}\nconst NOME_ACAO = { reprocessar_execucao: 'Reprocessar execução', desativar_workflow: 'Desativar workflow' };\nfunction textoAprovacao(p) {\n    const alvo = p.acao === 'reprocessar_execucao' ? `${p.alvo_workflow} · execução ${p.alvo_execucao_id}` : p.alvo_workflow;\n    const linhas = [\n        `🛂 *Aprovação necessária · pedido #${escaparMarkdown(p.id)}*`,\n        `*Ação:* ${escaparMarkdown(NOME_ACAO[p.acao] ?? p.acao)}`,\n        `*Alvo:* ${escaparMarkdown(alvo)}`,\n        `*Motivo:* ${escaparMarkdown(redigir(String(p.motivo ?? '')).slice(0, 500))}`,\n        `*Solicitante:* ${escaparMarkdown(p.solicitante ?? 'agente')}${p.incidente_id ? ` · incidente #${escaparMarkdown(p.incidente_id)}` : ''}`,\n        '',\n        `Nada foi executado. Expira em ${ESPERA_APROVACAO_HORAS} h sem resposta.`,\n    ];\n    return linhas.join('\\n');\n}\nfunction decisaoDe(saida) {\n    const d = saida?.data ?? {};\n    const r = d.responder ?? {};\n    const aprovador = r.username ? `@${r.username}` : r.firstName || r.first_name || (r.id != null ? String(r.id) : null);\n    if (d.approved === true)\n        return { status: 'aprovada', aprovador: aprovador ?? 'link' };\n    if (d.approved === false)\n        return { status: 'recusada', aprovador: aprovador ?? 'link' };\n    return { status: 'expirada', aprovador: null };\n}\nfunction revalidar(p, workflowAtual, execucao) {\n    const sigla = siglaDe(workflowAtual?.name ?? p.alvo_workflow);\n    if (!SIGLAS_PERMITIDAS.includes(sigla))\n        return { ok: false, motivo: `Workflow \"${p.alvo_workflow}\" fora da lista permitida.` };\n    if (p.acao === 'desativar_workflow') {\n        if (!workflowAtual)\n            return { ok: false, motivo: 'Workflow não encontrado.' };\n        if (workflowAtual.active === false)\n            return { ok: false, motivo: 'O workflow já estava desativado.' };\n        return { ok: true };\n    }\n    if (p.acao === 'reprocessar_execucao') {\n        if (!execucao?.id)\n            return { ok: false, motivo: `Execução ${p.alvo_execucao_id} não encontrada.` };\n        if (String(execucao.workflowId) !== String(p.alvo_workflow_id))\n            return { ok: false, motivo: 'A execução não pertence ao workflow do pedido.' };\n        if (execucao.status !== 'error' && execucao.status !== 'crashed')\n            return { ok: false, motivo: `A execução terminou com status \"${execucao.status}\".` };\n        if (execucao.retrySuccessId)\n            return { ok: false, motivo: `Já reprocessada com sucesso (execução ${execucao.retrySuccessId}).` };\n        return { ok: true };\n    }\n    return { ok: false, motivo: `Ação desconhecida: ${p.acao}.` };\n}\nfunction resultadoDesativacao(resp) {\n    if (resp?.statusCode === 200 && resp.body?.active === false)\n        return { status: 'executada', resultado: 'Workflow desativado.' };\n    return { status: 'falhou', resultado: `Falha ao desativar (HTTP ${resp?.statusCode ?? '?'}): ${redigir(JSON.stringify(resp?.body ?? resp?.error ?? '')).slice(0, 300)}` };\n}\nfunction resultadoReprocessamento(respRetry, nova) {\n    if (respRetry?.statusCode !== 200 || !respRetry.body?.id)\n        return { status: 'falhou', resultado: `Falha ao reprocessar (HTTP ${respRetry?.statusCode ?? '?'}): ${redigir(JSON.stringify(respRetry?.body ?? '')).slice(0, 300)}`, execucao_nova: null };\n    const id = String(respRetry.body.id);\n    const st = nova?.status ?? respRetry.body.status ?? 'desconhecido';\n    if (st === 'success')\n        return { status: 'executada', resultado: `Reprocessada com sucesso: execução ${id}.`, execucao_nova: id };\n    if (st === 'running' || st === 'waiting' || st === 'new')\n        return { status: 'executada', resultado: `Reprocessamento iniciado: execução ${id} (status ${st}).`, execucao_nova: id };\n    return { status: 'falhou', resultado: `O reprocessamento rodou, mas a execução ${id} terminou com status \"${st}\". A causa ainda não foi resolvida.`, execucao_nova: id };\n}\nfunction textoResultado(p, status, resultado, aprovador) {\n    const esc = (t) => String(t ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');\n    const icone = { executada: '✅', falhou: '⚠️', recusada: '❌', expirada: '⌛' };\n    const rotulo = { executada: 'executado', falhou: 'falhou', recusada: 'recusado', expirada: 'expirou sem resposta' };\n    return `${icone[status] ?? '•'} <b>Pedido #${esc(p.id)}</b> ${rotulo[status] ?? esc(status)} · ${esc(NOME_ACAO[p.acao] ?? p.acao)} em ${esc(p.alvo_workflow)}${aprovador ? `\\n<b>Decisão:</b> ${esc(aprovador)}` : ''}\\n${esc(resultado)}`;\n}\nconst LIMIAR_RECORRENCIA = 3;\nfunction deveDiagnosticar(workflow, deveAlertar, incidenteId, ocorrencias) {\n    if (incidenteId === null || incidenteId === undefined || incidenteId === '')\n        return false;\n    if (deveAlertar === false && Number(ocorrencias) !== LIMIAR_RECORRENCIA)\n        return false;\n    return !/^\\[(S\\d{2}(-[A-Z]+)?|SUB|F14-?[AB]?|SPIKE)\\]/i.test(String(workflow ?? ''));\n}\n\n// ---- entrada ----\n\nconst d = $('Decisão').first().json;\nlet r = { status: d.status, resultado: 'Nenhuma ação executada.' };\nif (d.status === 'aprovada') for (const n of ['Resultado do reprocessamento', 'Resultado da desativação', 'Não executar']) if ($(n).isExecuted) { r = $(n).first().json; break; }\nreturn [{ json: { status: r.status, resultado: r.resultado, texto: textoResultado($('Carregar pedido').first().json, r.status, r.resultado, d.aprovador) } }];"
+      }
+    },
+    {
+      "id": "9eedaca2-4c01-4a7c-8674-4498499fe7dc",
+      "name": "Informar resultado",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        5460,
+        300
+      ],
+      "parameters": {
+        "resource": "message",
+        "operation": "sendMessage",
+        "chatId": "@@CFG:TELEGRAM_CHAT_ID",
+        "text": "={{ $json.texto }}",
+        "additionalFields": {
+          "appendAttribution": false,
+          "parse_mode": "HTML"
+        }
+      },
+      "credentials": {
+        "telegramApi": {
+          "id": "@@CRED:telegram",
+          "name": "Telegram Bot"
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 2,
+      "waitBetweenTries": 2000,
+      "onError": "continueRegularOutput"
+    },
+    {
+      "id": "8e21e1ed-bdd5-4141-b0ce-7ce127b61521",
+      "name": "Recusada (mensagem já atualizada)",
+      "type": "n8n-nodes-base.noOp",
+      "typeVersion": 1,
+      "position": [
+        2600,
+        460
+      ],
+      "parameters": {}
+    }
+  ],
+  "connections": {
+    "Pedido registrado": {
+      "main": [
+        [
+          {
+            "node": "Entrada",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Reenviar pedido (API)": {
+      "main": [
+        [
+          {
+            "node": "Entrada",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Entrada": {
+      "main": [
+        [
+          {
+            "node": "Carregar pedido",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Carregar pedido": {
+      "main": [
+        [
+          {
+            "node": "Pedido pendente?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Pedido pendente?": {
+      "main": [
+        [
+          {
+            "node": "Montar pedido de aprovação",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Nada a aprovar",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Montar pedido de aprovação": {
+      "main": [
+        [
+          {
+            "node": "Pedir aprovação no Telegram",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Pedir aprovação no Telegram": {
+      "main": [
+        [
+          {
+            "node": "Decisão",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Decisão": {
+      "main": [
+        [
+          {
+            "node": "Registrar decisão",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Registrar decisão": {
+      "main": [
+        [
+          {
+            "node": "Decisão registrada agora?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Decisão registrada agora?": {
+      "main": [
+        [
+          {
+            "node": "Qual decisão?",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Já decidido em outra execução",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Qual decisão?": {
+      "main": [
+        [
+          {
+            "node": "API: workflow alvo",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Recusada (mensagem já atualizada)",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Texto do resultado",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Recusada (mensagem já atualizada)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "API: workflow alvo": {
+      "main": [
+        [
+          {
+            "node": "API: execução alvo",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "API: execução alvo": {
+      "main": [
+        [
+          {
+            "node": "Revalidar pedido",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Revalidar pedido": {
+      "main": [
+        [
+          {
+            "node": "Ainda válido?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Ainda válido?": {
+      "main": [
+        [
+          {
+            "node": "Qual ação?",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Não executar",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Qual ação?": {
+      "main": [
+        [
+          {
+            "node": "API: reprocessar execução",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "API: desativar workflow",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Não executar",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "API: reprocessar execução": {
+      "main": [
+        [
+          {
+            "node": "Aguardar reprocessamento",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Aguardar reprocessamento": {
+      "main": [
+        [
+          {
+            "node": "API: execução nova",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "API: execução nova": {
+      "main": [
+        [
+          {
+            "node": "Resultado do reprocessamento",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "API: desativar workflow": {
+      "main": [
+        [
+          {
+            "node": "Resultado da desativação",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Resultado do reprocessamento": {
+      "main": [
+        [
+          {
+            "node": "Registrar resultado",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Resultado da desativação": {
+      "main": [
+        [
+          {
+            "node": "Registrar resultado",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Não executar": {
+      "main": [
+        [
+          {
+            "node": "Registrar resultado",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Registrar resultado": {
+      "main": [
+        [
+          {
+            "node": "Texto do resultado",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Texto do resultado": {
+      "main": [
+        [
+          {
+            "node": "Informar resultado",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "America/Sao_Paulo",
+    "saveManualExecutions": true,
+    "saveDataErrorExecution": "all",
+    "saveDataSuccessExecution": "all",
+    "saveExecutionProgress": true,
+    "errorWorkflow": "@@WF:F14-A"
+  },
+  "meta": {
+    "codigo": "S05",
+    "gerado_por": "scripts/02-trabalho-tecnico/n8n/gerar.ts"
+  }
+}

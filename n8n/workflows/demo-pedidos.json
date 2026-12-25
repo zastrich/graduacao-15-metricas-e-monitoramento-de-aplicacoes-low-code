@@ -1,0 +1,103 @@
+{
+  "name": "[DEMO] Pedidos de demonstração",
+  "nodes": [
+    {
+      "id": "df33335d-d121-44be-a216-933b7da05b85",
+      "name": "Novo pedido",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2.2,
+      "position": [
+        0,
+        300
+      ],
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "sentinela/demo",
+        "authentication": "headerAuth",
+        "responseMode": "lastNode",
+        "responseData": "firstEntryJson",
+        "options": {}
+      },
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "@@CRED:sentinela",
+          "name": "Sentinela (token interno)"
+        }
+      },
+      "webhookId": "1a982274-6c10-4aa5-a1fd-1fb34e40759a"
+    },
+    {
+      "id": "0d866643-c0d8-498b-b9ed-4b774dec3a5b",
+      "name": "Processar pedido",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        260,
+        300
+      ],
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "select demo_processar() as resultado;",
+        "options": {}
+      },
+      "credentials": {
+        "postgres": {
+          "id": "@@CRED:supabase",
+          "name": "Supabase Postgres"
+        }
+      }
+    },
+    {
+      "id": "6ca76b22-a2ca-496d-861f-5d1719823cc5",
+      "name": "Pedido processado",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        520,
+        300
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "language": "javaScript",
+        "jsCode": "const p = $('Novo pedido').first().json.body || {};\nreturn [{ json: { ok: true, pedido: String(p.pedido ?? p.pedido ?? 'sem-id').slice(0, 40), resultado: $input.first().json.resultado, processado_em: new Date().toISOString() } }];"
+      }
+    }
+  ],
+  "connections": {
+    "Novo pedido": {
+      "main": [
+        [
+          {
+            "node": "Processar pedido",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Processar pedido": {
+      "main": [
+        [
+          {
+            "node": "Pedido processado",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "America/Sao_Paulo",
+    "saveManualExecutions": true,
+    "saveDataErrorExecution": "all",
+    "saveDataSuccessExecution": "all",
+    "saveExecutionProgress": true,
+    "errorWorkflow": "@@WF:F14-A"
+  },
+  "meta": {
+    "codigo": "DEMO",
+    "gerado_por": "scripts/02-trabalho-tecnico/n8n/gerar.ts"
+  }
+}

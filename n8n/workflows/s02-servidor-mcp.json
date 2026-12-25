@@ -1,0 +1,1181 @@
+{
+  "name": "[S02] Servidor MCP ops-tools",
+  "nodes": [
+    {
+      "id": "65fa3991-58fa-4a41-a9cd-e6a3b138acd5",
+      "name": "Servidor MCP ops-tools",
+      "type": "@n8n/n8n-nodes-langchain.mcpTrigger",
+      "typeVersion": 2.1,
+      "position": [
+        0,
+        300
+      ],
+      "parameters": {
+        "authentication": "headerAuth",
+        "path": "sentinela/ops",
+        "instructions": "Ferramentas de operação das automações n8n (projeto Sentinela).\nLeitura: listar_execucoes, detalhar_execucao, buscar_incidentes, metricas_workflow, status_servicos e buscar_conhecimento (runbooks e postmortems).\nAções: solicitar_reprocessamento e solicitar_desativacao apenas registram um pedido; a execução depende de aprovação humana no Telegram.\nCite sempre os IDs (execução, incidente, documento) usados na resposta."
+      },
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "@@CRED:sentinela",
+          "name": "Sentinela (token interno)"
+        }
+      },
+      "webhookId": "ac95bf13-5bb8-43f2-8385-3d605974d264"
+    },
+    {
+      "id": "eb25f3df-1e51-4188-82b0-8ac778752780",
+      "name": "listar_execucoes",
+      "type": "@n8n/n8n-nodes-langchain.toolWorkflow",
+      "typeVersion": 2.2,
+      "position": [
+        -40,
+        520
+      ],
+      "parameters": {
+        "description": "Lista as execuções recentes dos workflows do n8n (mais recentes primeiro), com status, início e duração. Use para ver se um fluxo está rodando ou falhando agora.",
+        "source": "database",
+        "workflowId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "@@WF:S02-OPS"
+        },
+        "workflowInputs": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "ferramenta": "listar_execucoes",
+            "workflow": "={{ $fromAI('workflow', \"Sigla (ex.: F07, AV-2) ou parte do nome do workflow. Vazio = todos.\", 'string', \"\") }}",
+            "status": "={{ $fromAI('status', \"Filtro de status: error, success ou waiting. Vazio = todos.\", 'string', \"\") }}",
+            "horas": "={{ $fromAI('horas', \"Janela em horas (1 a 168). Padrão 24.\", 'number', 24) }}",
+            "limite": "={{ $fromAI('limite', \"Máximo de execuções na resposta (1 a 50). Padrão 20.\", 'number', 20) }}"
+          },
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "ferramenta",
+              "displayName": "ferramenta",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "any",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "workflow",
+              "displayName": "workflow",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "any",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "status",
+              "displayName": "status",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "any",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "horas",
+              "displayName": "horas",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "any",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "limite",
+              "displayName": "limite",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "any",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "execution_id",
+              "displayName": "execution_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "any",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "texto",
+              "displayName": "texto",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "any",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "causa",
+              "displayName": "causa",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "any",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "dias",
+              "displayName": "dias",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "any",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "motivo",
+              "displayName": "motivo",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "any",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "incidente_id",
+              "displayName": "incidente_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "any",
+              "canBeUsedToMatch": true,
+              "removed": true
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        }
+      }
+    },
+    {
+      "id": "04903e31-3db1-429b-88b1-dc732b8db165",
+      "name": "detalhar_execucao",
+      "type": "@n8n/n8n-nodes-langchain.toolWorkflow",
+      "typeVersion": 2.2,
+      "position": [
+        120,
+        520
+      ],
+      "parameters": {
+        "description": "Mostra uma execução do n8n nó a nó: status e duração de cada nó, nó que falhou, mensagem de erro (sem segredos) e causa provável. Use para diagnosticar uma falha.",
+        "source": "database",
+        "workflowId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "@@WF:S02-OPS"
+        },
+        "workflowInputs": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "ferramenta": "detalhar_execucao",
+            "execution_id": "={{ $fromAI('execution_id', \"ID numérico da execução no n8n.\", 'string') }}"
+          },
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "ferramenta",
+              "displayName": "ferramenta",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "any",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "workflow",
+              "displayName": "workflow",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "any",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "status",
+              "displayName": "status",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "any",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "horas",
+              "displayName": "horas",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "any",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "limite",
+              "displayName": "limite",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "any",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "execution_id",
+              "displayName": "execution_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "any",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "texto",
+              "displayName": "texto",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "any",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "causa",
+              "displayName": "causa",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "any",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "dias",
+              "displayName": "dias",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "any",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "motivo",
+              "displayName": "motivo",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "any",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "incidente_id",
+              "displayName": "incidente_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "any",
+              "canBeUsedToMatch": true,
+              "removed": true
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        }
+      }
+    },
+    {
+      "id": "f20df546-0ad6-4b61-b2ca-96c78cde02ae",
+      "name": "buscar_incidentes",
+      "type": "@n8n/n8n-nodes-langchain.toolWorkflow",
+      "typeVersion": 2.2,
+      "position": [
+        280,
+        520
+      ],
+      "parameters": {
+        "description": "Busca incidentes agrupados pela Central de Erros (tabela incidentes): workflow, nó, causa, severidade, número de ocorrências e última execução. Use para achar falhas repetidas ou parecidas.",
+        "source": "database",
+        "workflowId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "@@WF:S02-OPS"
+        },
+        "workflowInputs": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "ferramenta": "buscar_incidentes",
+            "texto": "={{ $fromAI('texto', \"Trecho da mensagem de erro ou nome do nó. Vazio = qualquer.\", 'string', \"\") }}",
+            "causa": "={{ $fromAI('causa', \"credencial, saldo, limite, timeout, indisponibilidade, dados ou outro. Vazio = todas.\", 'string', \"\") }}",
+            "workflow": "={{ $fromAI('workflow', \"Sigla ou parte do nome do workflow. Vazio = todos.\", 'string', \"\") }}",
+            "dias": "={{ $fromAI('dias', \"Janela em dias (1 a 365). Padrão 30.\", 'number', 30) }}"
+          },
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "ferramenta",
+              "displayName": "ferramenta",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "any",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "workflow",
+              "displayName": "workflow",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "any",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "status",
+              "displayName": "status",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "any",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "horas",
+              "displayName": "horas",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "any",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "limite",
+              "displayName": "limite",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "any",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "execution_id",
+              "displayName": "execution_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "any",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "texto",
+              "displayName": "texto",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "any",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "causa",
+              "displayName": "causa",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "any",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "dias",
+              "displayName": "dias",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "any",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "motivo",
+              "displayName": "motivo",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "any",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "incidente_id",
+              "displayName": "incidente_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "any",
+              "canBeUsedToMatch": true,
+              "removed": true
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        }
+      }
+    },
+    {
+      "id": "1aaacce7-0f9d-49bf-86d4-6275629dae70",
+      "name": "metricas_workflow",
+      "type": "@n8n/n8n-nodes-langchain.toolWorkflow",
+      "typeVersion": 2.2,
+      "position": [
+        440,
+        520
+      ],
+      "parameters": {
+        "description": "Indicadores por workflow numa janela: execuções, sucessos, erros, taxa de sucesso, duração p50/p95 e última falha. Use para perguntas sobre saúde, tendência e desempenho.",
+        "source": "database",
+        "workflowId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "@@WF:S02-OPS"
+        },
+        "workflowInputs": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "ferramenta": "metricas_workflow",
+            "workflow": "={{ $fromAI('workflow', \"Sigla ou parte do nome do workflow. Vazio = todos.\", 'string', \"\") }}",
+            "horas": "={{ $fromAI('horas', \"Janela em horas (1 a 168). Padrão 24.\", 'number', 24) }}"
+          },
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "ferramenta",
+              "displayName": "ferramenta",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "any",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "workflow",
+              "displayName": "workflow",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "any",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "status",
+              "displayName": "status",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "any",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "horas",
+              "displayName": "horas",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "any",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "limite",
+              "displayName": "limite",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "any",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "execution_id",
+              "displayName": "execution_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "any",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "texto",
+              "displayName": "texto",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "any",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "causa",
+              "displayName": "causa",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "any",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "dias",
+              "displayName": "dias",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "any",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "motivo",
+              "displayName": "motivo",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "any",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "incidente_id",
+              "displayName": "incidente_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "any",
+              "canBeUsedToMatch": true,
+              "removed": true
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        }
+      }
+    },
+    {
+      "id": "c5d8d012-641d-464b-916a-9b4e5b904c20",
+      "name": "status_servicos",
+      "type": "@n8n/n8n-nodes-langchain.toolWorkflow",
+      "typeVersion": 2.2,
+      "position": [
+        600,
+        520
+      ],
+      "parameters": {
+        "description": "Verifica agora se os serviços externos respondem: Gemini, Supabase, Telegram e a API do n8n.",
+        "source": "database",
+        "workflowId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "@@WF:S02-OPS"
+        },
+        "workflowInputs": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "ferramenta": "status_servicos"
+          },
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "ferramenta",
+              "displayName": "ferramenta",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "any",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "workflow",
+              "displayName": "workflow",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "any",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "status",
+              "displayName": "status",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "any",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "horas",
+              "displayName": "horas",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "any",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "limite",
+              "displayName": "limite",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "any",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "execution_id",
+              "displayName": "execution_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "any",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "texto",
+              "displayName": "texto",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "any",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "causa",
+              "displayName": "causa",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "any",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "dias",
+              "displayName": "dias",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "any",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "motivo",
+              "displayName": "motivo",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "any",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "incidente_id",
+              "displayName": "incidente_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "any",
+              "canBeUsedToMatch": true,
+              "removed": true
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        }
+      }
+    },
+    {
+      "id": "b974e88e-4fdd-4102-a5b2-329a3621f7d1",
+      "name": "solicitar_reprocessamento",
+      "type": "@n8n/n8n-nodes-langchain.toolWorkflow",
+      "typeVersion": 2.2,
+      "position": [
+        760,
+        520
+      ],
+      "parameters": {
+        "description": "Pede para reprocessar uma execução que falhou. NÃO executa: registra um pedido que uma pessoa aprova ou recusa no Telegram. Só para execuções com erro de workflows monitorados e depois que a causa foi resolvida.",
+        "source": "database",
+        "workflowId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "@@WF:S02-OPS"
+        },
+        "workflowInputs": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "ferramenta": "solicitar_reprocessamento",
+            "execution_id": "={{ $fromAI('execution_id', \"ID da execução com erro.\", 'string') }}",
+            "motivo": "={{ $fromAI('motivo', \"Por que reprocessar, citando a evidência (incidente, runbook).\", 'string') }}",
+            "incidente_id": "={{ $fromAI('incidente_id', \"ID do incidente relacionado, se houver.\", 'string', \"\") }}"
+          },
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "ferramenta",
+              "displayName": "ferramenta",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "any",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "workflow",
+              "displayName": "workflow",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "any",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "status",
+              "displayName": "status",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "any",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "horas",
+              "displayName": "horas",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "any",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "limite",
+              "displayName": "limite",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "any",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "execution_id",
+              "displayName": "execution_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "any",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "texto",
+              "displayName": "texto",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "any",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "causa",
+              "displayName": "causa",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "any",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "dias",
+              "displayName": "dias",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "any",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "motivo",
+              "displayName": "motivo",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "any",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "incidente_id",
+              "displayName": "incidente_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "any",
+              "canBeUsedToMatch": true,
+              "removed": false
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        }
+      }
+    },
+    {
+      "id": "996d199c-c0cc-4c92-ab68-a589ea96d2eb",
+      "name": "solicitar_desativacao",
+      "type": "@n8n/n8n-nodes-langchain.toolWorkflow",
+      "typeVersion": 2.2,
+      "position": [
+        920,
+        520
+      ],
+      "parameters": {
+        "description": "Pede para desativar um workflow monitorado que está falhando em série. NÃO executa: registra um pedido que uma pessoa aprova ou recusa no Telegram.",
+        "source": "database",
+        "workflowId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "@@WF:S02-OPS"
+        },
+        "workflowInputs": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "ferramenta": "solicitar_desativacao",
+            "workflow": "={{ $fromAI('workflow', \"Sigla ou nome do workflow a desativar.\", 'string') }}",
+            "motivo": "={{ $fromAI('motivo', \"Por que desativar, citando a evidência (incidente, runbook).\", 'string') }}",
+            "incidente_id": "={{ $fromAI('incidente_id', \"ID do incidente relacionado, se houver.\", 'string', \"\") }}"
+          },
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "ferramenta",
+              "displayName": "ferramenta",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "any",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "workflow",
+              "displayName": "workflow",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "any",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "status",
+              "displayName": "status",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "any",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "horas",
+              "displayName": "horas",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "any",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "limite",
+              "displayName": "limite",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "any",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "execution_id",
+              "displayName": "execution_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "any",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "texto",
+              "displayName": "texto",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "any",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "causa",
+              "displayName": "causa",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "any",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "dias",
+              "displayName": "dias",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "any",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "motivo",
+              "displayName": "motivo",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "any",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "incidente_id",
+              "displayName": "incidente_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "any",
+              "canBeUsedToMatch": true,
+              "removed": false
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        }
+      }
+    },
+    {
+      "id": "42919bfc-7ac3-495d-9f70-83ccf09a4aec",
+      "name": "buscar_conhecimento",
+      "type": "@n8n/n8n-nodes-langchain.vectorStorePGVector",
+      "typeVersion": 1.3,
+      "position": [
+        1080,
+        520
+      ],
+      "parameters": {
+        "mode": "retrieve-as-tool",
+        "toolDescription": "Busca na base de conhecimento (runbooks por causa de erro e postmortems dos defeitos já corrigidos). Use a mensagem de erro, o nó ou o sintoma como consulta. Cada trecho traz documento_id, tipo, causa e seção para citar como fonte.",
+        "tableName": "kb_documentos",
+        "topK": 8,
+        "includeDocumentMetadata": true,
+        "options": {}
+      },
+      "credentials": {
+        "postgres": {
+          "id": "@@CRED:supabase",
+          "name": "Supabase Postgres"
+        }
+      }
+    },
+    {
+      "id": "bc4609d7-67a1-4aa2-b21b-7812bfa40f00",
+      "name": "Embeddings Gemini (consulta)",
+      "type": "@n8n/n8n-nodes-langchain.embeddingsGoogleGemini",
+      "typeVersion": 1,
+      "position": [
+        1040,
+        740
+      ],
+      "parameters": {
+        "modelName": "models/gemini-embedding-001"
+      },
+      "credentials": {
+        "googlePalmApi": {
+          "id": "@@CRED:gemini",
+          "name": "Gemini (faturamento)"
+        }
+      }
+    }
+  ],
+  "connections": {
+    "listar_execucoes": {
+      "ai_tool": [
+        [
+          {
+            "node": "Servidor MCP ops-tools",
+            "type": "ai_tool",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "detalhar_execucao": {
+      "ai_tool": [
+        [
+          {
+            "node": "Servidor MCP ops-tools",
+            "type": "ai_tool",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "buscar_incidentes": {
+      "ai_tool": [
+        [
+          {
+            "node": "Servidor MCP ops-tools",
+            "type": "ai_tool",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "metricas_workflow": {
+      "ai_tool": [
+        [
+          {
+            "node": "Servidor MCP ops-tools",
+            "type": "ai_tool",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "status_servicos": {
+      "ai_tool": [
+        [
+          {
+            "node": "Servidor MCP ops-tools",
+            "type": "ai_tool",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "solicitar_reprocessamento": {
+      "ai_tool": [
+        [
+          {
+            "node": "Servidor MCP ops-tools",
+            "type": "ai_tool",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "solicitar_desativacao": {
+      "ai_tool": [
+        [
+          {
+            "node": "Servidor MCP ops-tools",
+            "type": "ai_tool",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Embeddings Gemini (consulta)": {
+      "ai_embedding": [
+        [
+          {
+            "node": "buscar_conhecimento",
+            "type": "ai_embedding",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "buscar_conhecimento": {
+      "ai_tool": [
+        [
+          {
+            "node": "Servidor MCP ops-tools",
+            "type": "ai_tool",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "America/Sao_Paulo",
+    "saveManualExecutions": true,
+    "saveDataErrorExecution": "all",
+    "saveDataSuccessExecution": "all",
+    "saveExecutionProgress": true,
+    "errorWorkflow": "@@WF:F14-A"
+  },
+  "meta": {
+    "codigo": "S02",
+    "gerado_por": "scripts/02-trabalho-tecnico/n8n/gerar.ts"
+  }
+}

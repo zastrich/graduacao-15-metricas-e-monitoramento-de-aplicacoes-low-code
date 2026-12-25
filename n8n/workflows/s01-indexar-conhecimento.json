@@ -1,0 +1,678 @@
+{
+  "name": "[S01] Indexar base de conhecimento",
+  "nodes": [
+    {
+      "id": "efd1720f-558f-45a2-930a-94ff819fc274",
+      "name": "Executar manualmente",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [
+        0,
+        300
+      ],
+      "parameters": {}
+    },
+    {
+      "id": "287216bd-3dc4-4a3d-89ec-256e2a74d229",
+      "name": "Webhook: indexar",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2.2,
+      "position": [
+        0,
+        460
+      ],
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "sentinela/indexar",
+        "authentication": "headerAuth",
+        "responseMode": "lastNode",
+        "responseData": "firstEntryJson",
+        "options": {}
+      },
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "@@CRED:sentinela",
+          "name": "Sentinela (token interno)"
+        }
+      },
+      "webhookId": "533acc26-38f0-4c8b-b777-8b743a8e37c3"
+    },
+    {
+      "id": "c3a7c53c-c174-42c9-afcd-f1f3efd9a8c8",
+      "name": "Todo dia às 06:00",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        0,
+        620
+      ],
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "cronExpression",
+              "expression": "0 6 * * *"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "4ef1ee14-d6bd-46f4-a893-1af20d447839",
+      "name": "Ler arquivos da base",
+      "type": "n8n-nodes-base.readWriteFile",
+      "typeVersion": 1.1,
+      "position": [
+        260,
+        300
+      ],
+      "parameters": {
+        "operation": "read",
+        "fileSelector": "@@CFG:KB_DIR/{runbooks,postmortems}/*.md",
+        "options": {}
+      },
+      "executeOnce": true
+    },
+    {
+      "id": "73fe5281-aedc-4188-9f81-8eb160f70712",
+      "name": "Extrair texto",
+      "type": "n8n-nodes-base.extractFromFile",
+      "typeVersion": 1.1,
+      "position": [
+        520,
+        300
+      ],
+      "parameters": {
+        "operation": "text",
+        "destinationKey": "conteudo",
+        "options": {}
+      }
+    },
+    {
+      "id": "4c82833f-a046-4dad-aa90-b40a1fa92e89",
+      "name": "Dividir em trechos",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        780,
+        300
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "language": "javaScript",
+        "jsCode": "// ---- regras/kb-trechos.ts (gerado de TypeScript; não editar aqui) ----\nconst CAMPOS_OBRIGATORIOS = ['id', 'titulo', 'tipo'];\nfunction hashTexto(texto) {\n    let h1 = 0xdeadbeef;\n    let h2 = 0x41c6ce57;\n    for (let i = 0; i < texto.length; i++) {\n        const c = texto.charCodeAt(i);\n        h1 = Math.imul(h1 ^ c, 2654435761);\n        h2 = Math.imul(h2 ^ c, 1597334677);\n    }\n    h1 = Math.imul(h1 ^ (h1 >>> 16), 2246822507) ^ Math.imul(h2 ^ (h2 >>> 13), 3266489909);\n    h2 = Math.imul(h2 ^ (h2 >>> 16), 2246822507) ^ Math.imul(h1 ^ (h1 >>> 13), 3266489909);\n    return (4294967296 * (2097151 & h2) + (h1 >>> 0)).toString(16).padStart(14, '0');\n}\nfunction lerCabecalho(texto) {\n    const t = texto.replace(/^﻿/, '').replace(/\\r\\n/g, '\\n');\n    const m = t.match(/^---\\n([\\s\\S]*?)\\n---\\n?/);\n    if (!m)\n        return { meta: {}, corpo: t };\n    const meta = {};\n    for (const linha of m[1].split('\\n')) {\n        const kv = linha.match(/^([A-Za-z_][\\w-]*):\\s*(.*?)\\s*(#.*)?$/);\n        if (!kv)\n            continue;\n        let valor = kv[2];\n        const lista = valor.match(/^\\[(.*)\\]$/);\n        if (lista)\n            valor = lista[1].split(',').map((x) => x.trim()).filter(Boolean).join(', ');\n        meta[kv[1]] = valor.replace(/^[\"']|[\"']$/g, '');\n    }\n    return { meta, corpo: t.slice(m[0].length) };\n}\nfunction dividirDocumento(texto, fonte) {\n    const { meta, corpo } = lerCabecalho(texto);\n    const faltando = CAMPOS_OBRIGATORIOS.filter((c) => !meta[c]);\n    if (faltando.length)\n        throw new Error(`${fonte}: cabeçalho sem ${faltando.join(', ')}`);\n    const hash = hashTexto(texto.replace(/\\r\\n/g, '\\n'));\n    const partes = corpo.split(/^## +/m);\n    const secoes = [];\n    for (const parte of partes.slice(1)) {\n        const quebra = parte.indexOf('\\n');\n        const titulo = (quebra < 0 ? parte : parte.slice(0, quebra)).trim();\n        const conteudo = (quebra < 0 ? '' : parte.slice(quebra + 1)).trim();\n        if (conteudo)\n            secoes.push({ titulo, conteudo });\n    }\n    if (!secoes.length) {\n        const conteudo = corpo.replace(/^# .*\\n?/m, '').trim();\n        if (conteudo)\n            secoes.push({ titulo: 'Conteúdo', conteudo });\n    }\n    const base = {};\n    for (const [k, v] of Object.entries(meta))\n        if (k !== 'id' && v !== '')\n            base[k] = v;\n    const trechos = secoes.map((s, i) => ({\n        texto: `${meta.titulo}\\n\\n## ${s.titulo}\\n${s.conteudo}`,\n        metadata: {\n            ...base,\n            documento_id: meta.id,\n            fonte,\n            secao: s.titulo,\n            ordem: String(i + 1),\n            total_secoes: String(secoes.length),\n            hash_documento: hash,\n        },\n    }));\n    return { documento_id: meta.id, hash, fonte, trechos };\n}\nfunction planejarIndexacao(docs, indexados, forcar = false) {\n    const vistos = new Set();\n    const plano = { inserir: [], remover: [], novos: [], alterados: [], removidos: [], inalterados: [] };\n    for (const d of docs) {\n        if (vistos.has(d.documento_id))\n            throw new Error(`documento_id repetido: ${d.documento_id} (${d.fonte})`);\n        vistos.add(d.documento_id);\n        const anterior = indexados[d.documento_id];\n        if (anterior === undefined)\n            plano.novos.push(d.documento_id);\n        else if (anterior !== d.hash || forcar)\n            plano.alterados.push(d.documento_id);\n        else {\n            plano.inalterados.push(d.documento_id);\n            continue;\n        }\n        plano.inserir.push(...d.trechos);\n    }\n    plano.removidos = Object.keys(indexados).filter((id) => !vistos.has(id));\n    plano.remover = [...plano.alterados, ...plano.removidos];\n    return plano;\n}\nfunction fonteRelativa(diretorio, arquivo) {\n    const d = String(diretorio ?? '').replace(/\\\\/g, '/');\n    const pasta = d.split('/').filter(Boolean).pop() ?? '';\n    return pasta ? `${pasta}/${arquivo}` : arquivo;\n}\n\n// ---- entrada ----\n\nconst arquivos = $('Ler arquivos da base').all();\nconst docs = $input.all().map((item, i) => {\n  const bin = (arquivos[i] && arquivos[i].binary && arquivos[i].binary.data) || {};\n  return dividirDocumento(String(item.json.conteudo || ''), fonteRelativa(bin.directory || '', bin.fileName || ('arquivo-' + i)));\n});\nconst corpo = $('Webhook: indexar').isExecuted ? ($('Webhook: indexar').first().json.body || {}) : {};\nreturn [{ json: {\n  docs,\n  forcar: corpo.forcar === true,\n  total_documentos: docs.length,\n  total_trechos: docs.reduce((s, d) => s + d.trechos.length, 0),\n} }];"
+      }
+    },
+    {
+      "id": "3a7c899d-caca-41d3-991f-c7c0185134f7",
+      "name": "Documentos já indexados",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        1040,
+        300
+      ],
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "select metadata->>'documento_id' as documento_id, max(metadata->>'hash_documento') as hash, count(*)::int as trechos\nfrom kb_documentos group by 1 order by 1;",
+        "options": {}
+      },
+      "credentials": {
+        "postgres": {
+          "id": "@@CRED:supabase",
+          "name": "Supabase Postgres"
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 3000,
+      "alwaysOutputData": true,
+      "executeOnce": true
+    },
+    {
+      "id": "7e66617b-e3bb-4152-b88f-048f164e21fc",
+      "name": "Planejar indexação",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1300,
+        300
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "language": "javaScript",
+        "jsCode": "// ---- regras/kb-trechos.ts (gerado de TypeScript; não editar aqui) ----\nconst CAMPOS_OBRIGATORIOS = ['id', 'titulo', 'tipo'];\nfunction hashTexto(texto) {\n    let h1 = 0xdeadbeef;\n    let h2 = 0x41c6ce57;\n    for (let i = 0; i < texto.length; i++) {\n        const c = texto.charCodeAt(i);\n        h1 = Math.imul(h1 ^ c, 2654435761);\n        h2 = Math.imul(h2 ^ c, 1597334677);\n    }\n    h1 = Math.imul(h1 ^ (h1 >>> 16), 2246822507) ^ Math.imul(h2 ^ (h2 >>> 13), 3266489909);\n    h2 = Math.imul(h2 ^ (h2 >>> 16), 2246822507) ^ Math.imul(h1 ^ (h1 >>> 13), 3266489909);\n    return (4294967296 * (2097151 & h2) + (h1 >>> 0)).toString(16).padStart(14, '0');\n}\nfunction lerCabecalho(texto) {\n    const t = texto.replace(/^﻿/, '').replace(/\\r\\n/g, '\\n');\n    const m = t.match(/^---\\n([\\s\\S]*?)\\n---\\n?/);\n    if (!m)\n        return { meta: {}, corpo: t };\n    const meta = {};\n    for (const linha of m[1].split('\\n')) {\n        const kv = linha.match(/^([A-Za-z_][\\w-]*):\\s*(.*?)\\s*(#.*)?$/);\n        if (!kv)\n            continue;\n        let valor = kv[2];\n        const lista = valor.match(/^\\[(.*)\\]$/);\n        if (lista)\n            valor = lista[1].split(',').map((x) => x.trim()).filter(Boolean).join(', ');\n        meta[kv[1]] = valor.replace(/^[\"']|[\"']$/g, '');\n    }\n    return { meta, corpo: t.slice(m[0].length) };\n}\nfunction dividirDocumento(texto, fonte) {\n    const { meta, corpo } = lerCabecalho(texto);\n    const faltando = CAMPOS_OBRIGATORIOS.filter((c) => !meta[c]);\n    if (faltando.length)\n        throw new Error(`${fonte}: cabeçalho sem ${faltando.join(', ')}`);\n    const hash = hashTexto(texto.replace(/\\r\\n/g, '\\n'));\n    const partes = corpo.split(/^## +/m);\n    const secoes = [];\n    for (const parte of partes.slice(1)) {\n        const quebra = parte.indexOf('\\n');\n        const titulo = (quebra < 0 ? parte : parte.slice(0, quebra)).trim();\n        const conteudo = (quebra < 0 ? '' : parte.slice(quebra + 1)).trim();\n        if (conteudo)\n            secoes.push({ titulo, conteudo });\n    }\n    if (!secoes.length) {\n        const conteudo = corpo.replace(/^# .*\\n?/m, '').trim();\n        if (conteudo)\n            secoes.push({ titulo: 'Conteúdo', conteudo });\n    }\n    const base = {};\n    for (const [k, v] of Object.entries(meta))\n        if (k !== 'id' && v !== '')\n            base[k] = v;\n    const trechos = secoes.map((s, i) => ({\n        texto: `${meta.titulo}\\n\\n## ${s.titulo}\\n${s.conteudo}`,\n        metadata: {\n            ...base,\n            documento_id: meta.id,\n            fonte,\n            secao: s.titulo,\n            ordem: String(i + 1),\n            total_secoes: String(secoes.length),\n            hash_documento: hash,\n        },\n    }));\n    return { documento_id: meta.id, hash, fonte, trechos };\n}\nfunction planejarIndexacao(docs, indexados, forcar = false) {\n    const vistos = new Set();\n    const plano = { inserir: [], remover: [], novos: [], alterados: [], removidos: [], inalterados: [] };\n    for (const d of docs) {\n        if (vistos.has(d.documento_id))\n            throw new Error(`documento_id repetido: ${d.documento_id} (${d.fonte})`);\n        vistos.add(d.documento_id);\n        const anterior = indexados[d.documento_id];\n        if (anterior === undefined)\n            plano.novos.push(d.documento_id);\n        else if (anterior !== d.hash || forcar)\n            plano.alterados.push(d.documento_id);\n        else {\n            plano.inalterados.push(d.documento_id);\n            continue;\n        }\n        plano.inserir.push(...d.trechos);\n    }\n    plano.removidos = Object.keys(indexados).filter((id) => !vistos.has(id));\n    plano.remover = [...plano.alterados, ...plano.removidos];\n    return plano;\n}\nfunction fonteRelativa(diretorio, arquivo) {\n    const d = String(diretorio ?? '').replace(/\\\\/g, '/');\n    const pasta = d.split('/').filter(Boolean).pop() ?? '';\n    return pasta ? `${pasta}/${arquivo}` : arquivo;\n}\n\n// ---- entrada ----\n\nconst d = $('Dividir em trechos').first().json;\nconst indexados = {};\nfor (const { json } of $input.all()) if (json.documento_id) indexados[json.documento_id] = String(json.hash || '');\nconst p = planejarIndexacao(d.docs, indexados, d.forcar);\nreturn [{ json: {\n  inserir: p.inserir,\n  remover: p.remover,\n  resumo: {\n    documentos: d.total_documentos,\n    trechos_no_disco: d.total_trechos,\n    novos: p.novos,\n    alterados: p.alterados,\n    removidos: p.removidos,\n    inalterados: p.inalterados.length,\n    trechos_a_inserir: p.inserir.length,\n    forcado: d.forcar,\n  },\n} }];"
+      }
+    },
+    {
+      "id": "4be34982-9228-4dee-88c3-dadeed1ef13e",
+      "name": "Apagar versões antigas",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        1560,
+        300
+      ],
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "with apagados as (\n  delete from kb_documentos\n  where metadata->>'documento_id' in (select jsonb_array_elements_text($1::jsonb))\n  returning 1\n)\nselect count(*)::int as trechos_apagados from apagados;",
+        "options": {
+          "queryReplacement": "={{ [ JSON.stringify($json.remover) ] }}"
+        }
+      },
+      "credentials": {
+        "postgres": {
+          "id": "@@CRED:supabase",
+          "name": "Supabase Postgres"
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 3000,
+      "executeOnce": true
+    },
+    {
+      "id": "d76c3872-e1cb-4af0-997b-603bf8fd9738",
+      "name": "Há trechos a inserir?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.3,
+      "position": [
+        1820,
+        300
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": false,
+            "leftValue": "",
+            "typeValidation": "loose"
+          },
+          "conditions": [
+            {
+              "id": "2e33d42e-ae8a-4fdd-8393-662d5055a472",
+              "leftValue": "={{ $('Planejar indexação').first().json.inserir.length > 0 }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "looseTypeValidation": true,
+        "options": {}
+      }
+    },
+    {
+      "id": "92cc351f-d52f-412c-a294-70738fd2a955",
+      "name": "Um item por trecho",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2080,
+        300
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "language": "javaScript",
+        "jsCode": "return $('Planejar indexação').first().json.inserir.map((t) => ({ json: t }));"
+      }
+    },
+    {
+      "id": "4d6ec95e-d65d-4014-9f0d-c80af1cea234",
+      "name": "Gravar no pgvector",
+      "type": "@n8n/n8n-nodes-langchain.vectorStorePGVector",
+      "typeVersion": 1.3,
+      "position": [
+        2340,
+        300
+      ],
+      "parameters": {
+        "mode": "insert",
+        "tableName": "kb_documentos",
+        "embeddingBatchSize": 50,
+        "options": {}
+      },
+      "credentials": {
+        "postgres": {
+          "id": "@@CRED:supabase",
+          "name": "Supabase Postgres"
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 5000
+    },
+    {
+      "id": "c5115af9-6d03-4466-a99a-0912313ff3c1",
+      "name": "Embeddings Gemini",
+      "type": "@n8n/n8n-nodes-langchain.embeddingsGoogleGemini",
+      "typeVersion": 1,
+      "position": [
+        2300,
+        520
+      ],
+      "parameters": {
+        "modelName": "models/gemini-embedding-001"
+      },
+      "credentials": {
+        "googlePalmApi": {
+          "id": "@@CRED:gemini",
+          "name": "Gemini (faturamento)"
+        }
+      }
+    },
+    {
+      "id": "ec8689f4-c77e-4b3e-8956-7399cd0397f1",
+      "name": "Trecho como documento",
+      "type": "@n8n/n8n-nodes-langchain.documentDefaultDataLoader",
+      "typeVersion": 1.1,
+      "position": [
+        2460,
+        520
+      ],
+      "parameters": {
+        "dataType": "json",
+        "jsonMode": "expressionData",
+        "jsonData": "={{ $json.texto }}",
+        "textSplittingMode": "custom",
+        "options": {
+          "metadata": {
+            "metadataValues": [
+              {
+                "name": "documento_id",
+                "value": "={{ $json.metadata.documento_id ?? '' }}"
+              },
+              {
+                "name": "titulo",
+                "value": "={{ $json.metadata.titulo ?? '' }}"
+              },
+              {
+                "name": "tipo",
+                "value": "={{ $json.metadata.tipo ?? '' }}"
+              },
+              {
+                "name": "causa",
+                "value": "={{ $json.metadata.causa ?? '' }}"
+              },
+              {
+                "name": "workflows",
+                "value": "={{ $json.metadata.workflows ?? '' }}"
+              },
+              {
+                "name": "severidade",
+                "value": "={{ $json.metadata.severidade ?? '' }}"
+              },
+              {
+                "name": "secao",
+                "value": "={{ $json.metadata.secao ?? '' }}"
+              },
+              {
+                "name": "ordem",
+                "value": "={{ $json.metadata.ordem ?? '' }}"
+              },
+              {
+                "name": "total_secoes",
+                "value": "={{ $json.metadata.total_secoes ?? '' }}"
+              },
+              {
+                "name": "fonte",
+                "value": "={{ $json.metadata.fonte ?? '' }}"
+              },
+              {
+                "name": "hash_documento",
+                "value": "={{ $json.metadata.hash_documento ?? '' }}"
+              },
+              {
+                "name": "atualizado_em",
+                "value": "={{ $json.metadata.atualizado_em ?? '' }}"
+              },
+              {
+                "name": "defeito",
+                "value": "={{ $json.metadata.defeito ?? '' }}"
+              },
+              {
+                "name": "incidente_id",
+                "value": "={{ $json.metadata.incidente_id ?? '' }}"
+              },
+              {
+                "name": "corrigido_em",
+                "value": "={{ $json.metadata.corrigido_em ?? '' }}"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "id": "7136772e-1b16-4599-b403-1221a1a64826",
+      "name": "Divisor (só seções longas)",
+      "type": "@n8n/n8n-nodes-langchain.textSplitterRecursiveCharacterTextSplitter",
+      "typeVersion": 1,
+      "position": [
+        2420,
+        740
+      ],
+      "parameters": {
+        "chunkSize": 4000,
+        "chunkOverlap": 200,
+        "options": {
+          "splitCode": "markdown"
+        }
+      }
+    },
+    {
+      "id": "865ce792-b71e-4559-b3ac-9522b347e677",
+      "name": "Resumo",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2600,
+        300
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "language": "javaScript",
+        "jsCode": "const r = $('Planejar indexação').first().json.resumo;\nconst apagados = $('Apagar versões antigas').first().json.trechos_apagados || 0;\nconst gravados = $('Gravar no pgvector').isExecuted ? $('Gravar no pgvector').all().length : 0;\nreturn [{ json: { ...r, trechos_apagados: apagados, trechos_gravados: gravados } }];"
+      },
+      "executeOnce": true
+    },
+    {
+      "id": "7c410a0f-b18f-455b-b4f9-4bd36df5dd30",
+      "name": "Log: indexação",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        2860,
+        300
+      ],
+      "parameters": {
+        "mode": "manual",
+        "assignments": {
+          "assignments": [
+            {
+              "id": "2d9b937c-61aa-4530-ba96-10933fcf64d1",
+              "name": "workflow",
+              "value": "={{ $workflow.name }}",
+              "type": "string"
+            },
+            {
+              "id": "e43a2e63-5857-4230-8e27-6ebb8fa61d46",
+              "name": "execution_id",
+              "value": "={{ $execution.id }}",
+              "type": "string"
+            },
+            {
+              "id": "3166b859-c577-4fb2-8b98-2ef93ffef896",
+              "name": "etapa",
+              "value": "indexacao",
+              "type": "string"
+            },
+            {
+              "id": "8b562aeb-de1d-4095-bae8-10146d4b0483",
+              "name": "status",
+              "value": "ok",
+              "type": "string"
+            },
+            {
+              "id": "0e2e63c8-9379-4be3-b58a-9cafa3423ea3",
+              "name": "chave_idempotencia",
+              "value": "",
+              "type": "string"
+            },
+            {
+              "id": "5e43855b-7205-4163-8578-8c2d52481784",
+              "name": "resumo",
+              "value": "={{ $json }}",
+              "type": "object"
+            },
+            {
+              "id": "24228be0-67c4-4688-b94a-e3e7d79c6479",
+              "name": "erro",
+              "value": "",
+              "type": "string"
+            }
+          ]
+        },
+        "includeOtherFields": false,
+        "options": {}
+      },
+      "executeOnce": true
+    },
+    {
+      "id": "16a8efc7-df70-4128-a7d1-6e15f1fd29cc",
+      "name": "Registrar log: indexação",
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.3,
+      "position": [
+        3120,
+        300
+      ],
+      "parameters": {
+        "source": "database",
+        "workflowId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "@@WF:SUB-LOG"
+        },
+        "mode": "once",
+        "options": {
+          "waitForSubWorkflow": false
+        }
+      },
+      "onError": "continueRegularOutput",
+      "executeOnce": true
+    }
+  ],
+  "connections": {
+    "Embeddings Gemini": {
+      "ai_embedding": [
+        [
+          {
+            "node": "Gravar no pgvector",
+            "type": "ai_embedding",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Trecho como documento": {
+      "ai_document": [
+        [
+          {
+            "node": "Gravar no pgvector",
+            "type": "ai_document",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Divisor (só seções longas)": {
+      "ai_textSplitter": [
+        [
+          {
+            "node": "Trecho como documento",
+            "type": "ai_textSplitter",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Log: indexação": {
+      "main": [
+        [
+          {
+            "node": "Registrar log: indexação",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Executar manualmente": {
+      "main": [
+        [
+          {
+            "node": "Ler arquivos da base",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Webhook: indexar": {
+      "main": [
+        [
+          {
+            "node": "Ler arquivos da base",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Todo dia às 06:00": {
+      "main": [
+        [
+          {
+            "node": "Ler arquivos da base",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Ler arquivos da base": {
+      "main": [
+        [
+          {
+            "node": "Extrair texto",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Extrair texto": {
+      "main": [
+        [
+          {
+            "node": "Dividir em trechos",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Dividir em trechos": {
+      "main": [
+        [
+          {
+            "node": "Documentos já indexados",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Documentos já indexados": {
+      "main": [
+        [
+          {
+            "node": "Planejar indexação",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Planejar indexação": {
+      "main": [
+        [
+          {
+            "node": "Apagar versões antigas",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Apagar versões antigas": {
+      "main": [
+        [
+          {
+            "node": "Há trechos a inserir?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Há trechos a inserir?": {
+      "main": [
+        [
+          {
+            "node": "Um item por trecho",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Resumo",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Um item por trecho": {
+      "main": [
+        [
+          {
+            "node": "Gravar no pgvector",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Gravar no pgvector": {
+      "main": [
+        [
+          {
+            "node": "Resumo",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Resumo": {
+      "main": [
+        [
+          {
+            "node": "Log: indexação",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "America/Sao_Paulo",
+    "saveManualExecutions": true,
+    "saveDataErrorExecution": "all",
+    "saveDataSuccessExecution": "all",
+    "saveExecutionProgress": true,
+    "errorWorkflow": "@@WF:F14-A"
+  },
+  "meta": {
+    "codigo": "S01",
+    "gerado_por": "scripts/02-trabalho-tecnico/n8n/gerar.ts"
+  }
+}

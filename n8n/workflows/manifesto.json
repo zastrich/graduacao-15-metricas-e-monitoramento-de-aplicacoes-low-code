@@ -1,0 +1,77 @@
+[
+  {
+    "codigo": "DEMO",
+    "id": "6nFuRMph5uPWKwb9",
+    "arquivo": "demo-pedidos.json"
+  },
+  {
+    "codigo": "DEMO-EST",
+    "id": "i2NXssrglwltQSyu",
+    "arquivo": "demo-estoque.json"
+  },
+  {
+    "codigo": "F14-A",
+    "id": "EMyLS1gdOK92xZZi",
+    "arquivo": "f14a-central-erros.json"
+  },
+  {
+    "codigo": "F14-B",
+    "id": "zd06IfQUyOg8nn0J",
+    "arquivo": "f14b-relatorio-erros.json"
+  },
+  {
+    "codigo": "S01",
+    "id": "9N2ttqpxNXQueBy1",
+    "arquivo": "s01-indexar-conhecimento.json"
+  },
+  {
+    "codigo": "S02",
+    "id": "Jz3SjUrfNhsfEPXw",
+    "arquivo": "s02-servidor-mcp.json"
+  },
+  {
+    "codigo": "S02-OPS",
+    "id": "MWW1aAqkjdoWUGDx",
+    "arquivo": "s02-ferramentas-ops.json"
+  },
+  {
+    "codigo": "S03",
+    "id": "PiAsNFvszVjmECk4",
+    "arquivo": "s03-diagnostico.json"
+  },
+  {
+    "codigo": "S04",
+    "id": "IZBrnmN8u6uuDeMf",
+    "arquivo": "s04-bot-telegram.json"
+  },
+  {
+    "codigo": "S04-AG",
+    "id": "iRkcbE4ln1SFdHkc",
+    "arquivo": "s04-agente.json"
+  },
+  {
+    "codigo": "S05",
+    "id": "CPSUJCUEA2udv1Sq",
+    "arquivo": "s05-acao-aprovada.json"
+  },
+  {
+    "codigo": "S06",
+    "id": "xgnZHu5e3T4wbM42",
+    "arquivo": "s06-metricas-painel.json"
+  },
+  {
+    "codigo": "S06-COL",
+    "id": "Yg1VvcmStq4BGZQn",
+    "arquivo": "s06-coletar-tokens.json"
+  },
+  {
+    "codigo": "S07",
+    "id": "PDHUfljdiJ5YXXpc",
+    "arquivo": "s07-avaliacao.json"
+  },
+  {
+    "codigo": "SUB-LOG",
+    "id": "8YAwCzLwA5fFuBeF",
+    "arquivo": "sub-log.json"
+  }
+]

@@ -1,0 +1,318 @@
+{
+  "name": "[S06-COL] Coletar tokens do agente",
+  "nodes": [
+    {
+      "id": "d752ec74-84c8-4555-b953-9496d1f3143f",
+      "name": "Chamado pelo S06",
+      "type": "n8n-nodes-base.executeWorkflowTrigger",
+      "typeVersion": 1.1,
+      "position": [
+        0,
+        300
+      ],
+      "parameters": {
+        "inputSource": "passthrough"
+      }
+    },
+    {
+      "id": "fbc6531b-e866-4dff-a396-90a7b88c892c",
+      "name": "A cada 15 minutos",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        0,
+        460
+      ],
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "cronExpression",
+              "expression": "*/15 * * * *"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "ab752e8c-4b81-454a-99c2-dc72e1aedb17",
+      "name": "Interações sem tokens",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        260,
+        300
+      ],
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "select id::text as id, execution_id from agente_interacoes\nwhere tokens_entrada is null and execution_id is not null and criado_em > now() - interval '7 days'\norder by id desc limit 40;",
+        "options": {}
+      },
+      "credentials": {
+        "postgres": {
+          "id": "@@CRED:supabase",
+          "name": "Supabase Postgres"
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 3000,
+      "alwaysOutputData": true,
+      "executeOnce": true
+    },
+    {
+      "id": "fb386815-565b-4ad4-995e-3425d0464919",
+      "name": "Há interações?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.3,
+      "position": [
+        520,
+        300
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": false,
+            "leftValue": "",
+            "typeValidation": "loose"
+          },
+          "conditions": [
+            {
+              "id": "ae528c52-f187-4a27-a8c5-e7fafb3392db",
+              "leftValue": "={{ !!$json.id }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "looseTypeValidation": true,
+        "options": {}
+      }
+    },
+    {
+      "id": "832f5ded-e4b7-401e-8dc8-bc9c18511035",
+      "name": "API: execução do agente",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        780,
+        300
+      ],
+      "parameters": {
+        "method": "GET",
+        "url": "=@@CFG:N8N_URL/api/v1/executions/{{ $json.execution_id }}",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "n8nApi",
+        "sendQuery": true,
+        "queryParameters": {
+          "parameters": [
+            {
+              "name": "includeData",
+              "value": "true"
+            }
+          ]
+        },
+        "options": {
+          "timeout": 30000,
+          "redirect": {
+            "redirect": {
+              "followRedirects": true,
+              "maxRedirects": 5
+            }
+          },
+          "response": {
+            "response": {
+              "fullResponse": true,
+              "neverError": true
+            }
+          }
+        }
+      },
+      "credentials": {
+        "n8nApi": {
+          "id": "@@CRED:n8nApi",
+          "name": "n8n API (local)"
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 3000
+    },
+    {
+      "id": "6790242d-8a8b-450b-917a-176b0ad50ef0",
+      "name": "Extrair tokens",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1040,
+        300
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "language": "javaScript",
+        "jsCode": "// ---- regras/metricas.ts (gerado de TypeScript; não editar aqui) ----\nfunction extrairTokens(runData, nosPrincipal = ['Gemini principal'], nosReserva = ['Gemini reserva']) {\n    let entrada = 0;\n    let saida = 0;\n    let chamadas = 0;\n    let reserva = false;\n    for (const no of [...nosPrincipal, ...nosReserva]) {\n        for (const run of runData?.[no] ?? []) {\n            const itens = run?.data?.ai_languageModel?.[0] ?? [];\n            for (const it of itens) {\n                const u = it?.json?.tokenUsage ?? it?.json?.response?.tokenUsage;\n                if (!u)\n                    continue;\n                entrada += Number(u.promptTokens ?? 0);\n                saida += Number(u.completionTokens ?? 0);\n                chamadas++;\n            }\n            if (nosReserva.includes(no) && !run?.error && itens.length)\n                reserva = true;\n        }\n    }\n    return { tokens_entrada: entrada, tokens_saida: saida, chamadas_modelo: chamadas, usou_reserva: reserva };\n}\nconst fmtDuracao = (ms) => {\n    const n = Number(ms);\n    if (ms === null || ms === undefined || !Number.isFinite(n))\n        return '–';\n    if (n < 1000)\n        return `${Math.round(n)} ms`;\n    if (n < 60000)\n        return `${(n / 1000).toFixed(1).replace('.', ',')} s`;\n    if (n < 3600000)\n        return `${Math.round(n / 60000)} min`;\n    return `${(n / 3600000).toFixed(1).replace('.', ',')} h`;\n};\nconst fmtPct = (v) => (v === null || v === undefined || !Number.isFinite(Number(v)) ? '–' : `${String(Number(v)).replace('.', ',')}%`);\nconst fmtNum = (v) => (v === null || v === undefined || !Number.isFinite(Number(v)) ? '–' : Number(v).toLocaleString('pt-BR'));\nconst esc = (t) => String(t ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/\"/g, '&quot;');\nfunction juntarIndicadores(banco, saude) {\n    const m = typeof banco === 'string' ? JSON.parse(banco) : banco ?? {};\n    return {\n        ...m,\n        saude: saude && !saude.erro\n            ? {\n                total_execucoes: saude.total_execucoes ?? 0,\n                total_erros: saude.total_erros ?? 0,\n                taxa_sucesso_geral: saude.taxa_sucesso_geral ?? null,\n                por_workflow: (saude.por_workflow ?? []).slice(0, 20),\n            }\n            : { erro: saude?.erro ?? 'Saúde dos workflows indisponível.' },\n    };\n}\nfunction textoResumoDiario(m) {\n    const a = m.agente ?? {};\n    const s = m.supervisao ?? {};\n    const q = m.qualidade ?? {};\n    const i = m.incidentes ?? {};\n    const sa = m.saude ?? {};\n    const causas = (m.incidentes_por_causa ?? []).map((c) => `${esc(c.causa)} ${c.incidentes}`).join(', ') || 'nenhum';\n    const linhas = [\n        `📊 <b>Sentinela · resumo (${m.periodo_horas ?? 24} h)</b>`,\n        '',\n        `<b>Workflows:</b> ${fmtNum(sa.total_execucoes)} execuções, ${fmtNum(sa.total_erros)} erro(s), sucesso ${fmtPct(sa.taxa_sucesso_geral)}`,\n        `<b>Incidentes:</b> ${fmtNum(i.total)} (${fmtNum(i.recorrentes)} recorrente(s)) · ${causas}`,\n        `<b>Agente:</b> ${fmtNum(a.interacoes)} respostas · p50 ${fmtDuracao(a.duracao_p50_ms)} · p95 ${fmtDuracao(a.duracao_p95_ms)}`,\n        `   fonte citada ${fmtPct(a.taxa_fonte_citada_pct)} · insuficiente ${fmtPct(a.taxa_insuficiente_pct)} · erros ${fmtNum(a.erros)} · reserva ${fmtNum(a.usos_modelo_reserva)}`,\n        `   tokens ${fmtNum((a.tokens_entrada ?? 0) + (a.tokens_saida ?? 0))} · custo estimado US$ ${String(a.custo_estimado_usd ?? 0).replace('.', ',')} · 👍 ${fmtNum(a.feedback_positivo)} 👎 ${fmtNum(a.feedback_negativo)}`,\n        `<b>Supervisão:</b> ${fmtNum(s.propostas)} pedido(s) · ${fmtNum(s.executadas)} executado(s) · ${fmtNum(s.recusadas)} recusado(s) · ${fmtNum(s.expiradas)} expirado(s) · MTTA ${fmtDuracao((s.mtta_mediana_s ?? null) === null ? null : s.mtta_mediana_s * 1000)} · MTTR ${fmtDuracao((s.mttr_mediana_s ?? null) === null ? null : s.mttr_mediana_s * 1000)}`,\n    ];\n    if (q.rodada)\n        linhas.push(`<b>Qualidade (S07):</b> acerto de fonte ${fmtPct(q.acerto_fonte_pct)} · recusa correta ${fmtPct(q.recusa_correta_pct)} · fidelidade ${String(q.fidelidade_media ?? '–').replace('.', ',')}`);\n    return linhas.join('\\n');\n}\nfunction gerarPainel(m) {\n    const dados = JSON.stringify(m).replace(/</g, '\\\\u003c');\n    const a = m.agente ?? {};\n    const s = m.supervisao ?? {};\n    const q = m.qualidade ?? {};\n    const i = m.incidentes ?? {};\n    const sa = m.saude ?? {};\n    const tile = (rotulo, valor, nota = '') => `<div class=\"tile\"><div class=\"tile-label\">${esc(rotulo)}</div><div class=\"tile-value\">${esc(valor)}</div>${nota ? `<div class=\"tile-note\">${esc(nota)}</div>` : ''}</div>`;\n    const ms = (seg) => (seg === null || seg === undefined ? null : Number(seg) * 1000);\n    const linhasSaude = (sa.por_workflow ?? [])\n        .map((w) => `<tr><td>${esc(w.workflow)}</td><td class=\"n\">${fmtNum(w.execucoes)}</td><td class=\"n\">${fmtNum(w.erro)}</td><td class=\"n\">${fmtPct(w.taxa_sucesso)}</td><td class=\"n\">${fmtDuracao(w.duracao_p50_ms)}</td><td class=\"n\">${fmtDuracao(w.duracao_p95_ms)}</td></tr>`)\n        .join('');\n    const linhasQual = (m.qualidade_historico ?? [])\n        .map((r) => `<tr><td>${esc(r.rodada)}</td><td class=\"n\">${fmtNum(r.perguntas)}</td><td class=\"n\">${fmtPct(r.acerto_fonte_pct)}</td><td class=\"n\">${fmtPct(r.recusa_correta_pct)}</td><td class=\"n\">${String(r.fidelidade_media ?? '–').replace('.', ',')}</td></tr>`)\n        .join('');\n    return `<!DOCTYPE html>\n<html lang=\"pt-BR\">\n<head>\n<meta charset=\"utf-8\">\n<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n<title>Sentinela · painel de métricas</title>\n<script src=\"https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js\"></script>\n<style>\n.viz-root { color-scheme: light; --surface-0:#f6f6f4; --surface-1:#ffffff; --border:#e3e3e0; --grid:#ececea;\n  --text-primary:#191919; --text-secondary:#666666; --series-1:#257de0; --good:#0aac23; --critical:#dc3c3d; }\n@media (prefers-color-scheme: dark) { .viz-root { color-scheme: dark; --surface-0:#111111; --surface-1:#191919; --border:#2c2c2c; --grid:#262626;\n  --text-primary:#efefef; --text-secondary:#9c9c9c; --series-1:#338ced; --good:#0aac23; --critical:#dc3c3d; } }\n* { box-sizing: border-box; }\nbody { margin:0; font:14px/1.45 system-ui, -apple-system, \"Segoe UI\", Roboto, sans-serif; }\n.viz-root { background:var(--surface-0); color:var(--text-primary); min-height:100vh; padding:24px; }\nheader { display:flex; justify-content:space-between; align-items:baseline; flex-wrap:wrap; gap:8px; margin-bottom:20px; }\nh1 { font-size:20px; margin:0; } h2 { font-size:15px; margin:0 0 12px; }\n.meta { color:var(--text-secondary); font-size:12px; }\n.grid { display:grid; gap:16px; grid-template-columns:repeat(auto-fit, minmax(160px, 1fr)); margin-bottom:16px; }\n.cards { display:grid; gap:16px; grid-template-columns:repeat(auto-fit, minmax(340px, 1fr)); margin-bottom:16px; }\n.tile, .card { background:var(--surface-1); border:1px solid var(--border); border-radius:10px; padding:14px 16px; }\n.tile-label { color:var(--text-secondary); font-size:12px; }\n.tile-value { font-size:22px; white-space:nowrap; font-weight:600; margin-top:2px; font-variant-numeric:tabular-nums; }\n.tile-note { color:var(--text-secondary); font-size:12px; margin-top:2px; }\n.chart { position:relative; height:220px; }\ntable { width:100%; border-collapse:collapse; font-size:13px; }\nth, td { text-align:left; padding:6px 8px; border-bottom:1px solid var(--grid); }\nth { color:var(--text-secondary); font-weight:500; } td.n, th.n { text-align:right; font-variant-numeric:tabular-nums; }\ndetails { margin-top:8px; color:var(--text-secondary); font-size:12px; } summary { cursor:pointer; }\n.section-title { margin:24px 0 10px; font-size:13px; color:var(--text-secondary); text-transform:uppercase; letter-spacing:.04em; }\n</style>\n</head>\n<body>\n<div class=\"viz-root\">\n<header>\n  <h1>Sentinela · painel de métricas</h1>\n  <div class=\"meta\">Janela de ${esc(m.periodo_horas)} h · gerado em ${esc(new Date(m.gerado_em ?? Date.now()).toLocaleString('pt-BR', { timeZone: 'America/Sao_Paulo' }))}</div>\n</header>\n\n<div class=\"section-title\">Saúde dos fluxos e incidentes</div>\n<div class=\"grid\">\n  ${tile('Execuções', fmtNum(sa.total_execucoes), `${fmtNum(sa.total_erros)} com erro`)}\n  ${tile('Taxa de sucesso', fmtPct(sa.taxa_sucesso_geral))}\n  ${tile('Incidentes', fmtNum(i.total), `${fmtNum(i.recorrentes)} recorrente(s)`)}\n  ${tile('MTTA (mediana)', fmtDuracao(ms(s.mtta_mediana_s)), 'pedido → decisão humana')}\n  ${tile('MTTR (mediana)', fmtDuracao(ms(s.mttr_mediana_s)), 'incidente → ação executada')}\n</div>\n\n<div class=\"section-title\">Agente</div>\n<div class=\"grid\">\n  ${tile('Respostas', fmtNum(a.interacoes))}\n  ${tile('Tempo p50 / p95', `${fmtDuracao(a.duracao_p50_ms)} / ${fmtDuracao(a.duracao_p95_ms)}`)}\n  ${tile('Com fonte citada', fmtPct(a.taxa_fonte_citada_pct))}\n  ${tile('Informação insuficiente', fmtPct(a.taxa_insuficiente_pct))}\n  ${tile('Tokens por resposta', fmtNum(a.tokens_medios_por_resposta), `custo estimado US$ ${String(a.custo_estimado_usd ?? 0).replace('.', ',')}`)}\n  ${tile('Erros · reserva', `${fmtNum(a.erros)} · ${fmtNum(a.usos_modelo_reserva)}`, 'falhas do agente · uso do modelo reserva')}\n  ${tile('Feedback', `👍 ${fmtNum(a.feedback_positivo)} · 👎 ${fmtNum(a.feedback_negativo)}`)}\n</div>\n\n<div class=\"cards\">\n  <div class=\"card\"><h2>Respostas do agente por dia</h2><div class=\"chart\"><canvas id=\"g-dia\" role=\"img\" aria-label=\"Respostas do agente por dia\"></canvas></div>\n    <details><summary>Ver tabela</summary><table id=\"t-dia\"></table></details></div>\n  <div class=\"card\"><h2>Incidentes por causa</h2><div class=\"chart\"><canvas id=\"g-causa\" role=\"img\" aria-label=\"Incidentes por causa\"></canvas></div>\n    <details><summary>Ver tabela</summary><table id=\"t-causa\"></table></details></div>\n  <div class=\"card\"><h2>Supervisão humana: pedidos de ação</h2><div class=\"chart\"><canvas id=\"g-sup\" role=\"img\" aria-label=\"Pedidos de ação por desfecho\"></canvas></div>\n    <details><summary>Ver tabela</summary><table id=\"t-sup\"></table></details></div>\n</div>\n\n<div class=\"section-title\">Qualidade das respostas (S07)</div>\n<div class=\"grid\">\n  ${tile('Acerto de fonte', fmtPct(q.acerto_fonte_pct), 'documento esperado citado')}\n  ${tile('Recusa correta', fmtPct(q.recusa_correta_pct), q.rodada ? `${fmtNum(q.falsas_recusas)} falsa(s) recusa(s)` : 'recusa só sem base')}\n  ${tile('Fidelidade média', String(q.fidelidade_media ?? '–').replace('.', ','), 'IA como juíza, 0 a 1')}\n  ${tile('Última rodada', q.rodada ? `${fmtNum(q.perguntas)} perguntas` : 'nenhuma', q.rodada ? String(q.rodada) : '')}\n</div>\n<div class=\"cards\">\n  <div class=\"card\"><h2>Rodadas de avaliação</h2>\n    <table><thead><tr><th>Rodada</th><th class=\"n\">Perguntas</th><th class=\"n\">Acerto de fonte</th><th class=\"n\">Recusa correta</th><th class=\"n\">Fidelidade</th></tr></thead><tbody>${linhasQual || '<tr><td colspan=\"5\">Nenhuma rodada ainda.</td></tr>'}</tbody></table></div>\n  <div class=\"card\"><h2>Workflows (API do n8n)</h2>\n    <table><thead><tr><th>Workflow</th><th class=\"n\">Exec.</th><th class=\"n\">Erros</th><th class=\"n\">Sucesso</th><th class=\"n\">p50</th><th class=\"n\">p95</th></tr></thead><tbody>${linhasSaude || '<tr><td colspan=\"6\">Nenhuma execução na janela.</td></tr>'}</tbody></table></div>\n</div>\n</div>\n<script>\nconst M = ${dados};\nconst css = (v) => getComputedStyle(document.querySelector('.viz-root')).getPropertyValue(v).trim();\nfunction tabela(id, cab, linhas) {\n  document.getElementById(id).innerHTML = '<thead><tr>' + cab.map((c, i) => '<th' + (i ? ' class=\"n\"' : '') + '>' + c + '</th>').join('') + '</tr></thead><tbody>' +\n    linhas.map((l) => '<tr>' + l.map((v, i) => '<td' + (i ? ' class=\"n\"' : '') + '>' + v + '</td>').join('') + '</tr>').join('') + '</tbody>';\n}\nfunction barras(id, rotulos, valores, opc = {}) {\n  if (!window.Chart) return;\n  new Chart(document.getElementById(id), {\n    type: 'bar',\n    data: { labels: rotulos, datasets: [{ label: opc.nome || '', data: valores, backgroundColor: opc.cores || css('--series-1'), borderRadius: 4, borderSkipped: 'start', maxBarThickness: 28, categoryPercentage: 0.7 }] },\n    options: { indexAxis: opc.horizontal ? 'y' : 'x', responsive: true, maintainAspectRatio: false, plugins: { legend: { display: false },\n      tooltip: { callbacks: { label: (c) => ' ' + (opc.nome ? opc.nome + ': ' : '') + c.formattedValue } } },\n      scales: { x: { grid: { display: !!opc.horizontal, color: css('--grid') }, ticks: { color: css('--text-secondary'), precision: 0, maxRotation: 0, autoSkip: false, font: { size: 11 } }, border: { display: false } },\n                y: { grid: { display: !opc.horizontal, color: css('--grid') }, ticks: { color: css('--text-secondary'), precision: 0 }, border: { display: false }, beginAtZero: true } } },\n  });\n}\nconst dias = M.agente_por_dia || [];\nbarras('g-dia', dias.map((d) => d.dia.slice(5).split('-').reverse().join('/')), dias.map((d) => d.interacoes), { nome: 'Respostas' });\ntabela('t-dia', ['Dia', 'Respostas', 'p50 (ms)', 'p95 (ms)'], dias.map((d) => [d.dia, d.interacoes, d.p50_ms, d.p95_ms]));\nconst causas = M.incidentes_por_causa || [];\nbarras('g-causa', causas.map((c) => c.causa), causas.map((c) => c.incidentes), { nome: 'Incidentes', horizontal: true });\ntabela('t-causa', ['Causa', 'Incidentes', 'Ocorrências'], causas.map((c) => [c.causa, c.incidentes, c.ocorrencias]));\nconst s = M.supervisao || {};\nconst sup = [['Propostos', s.propostas], ['Executados', s.executadas], ['Falharam', s.falharam], ['Recusados', s.recusadas], ['Expirados', s.expiradas], ['Pendentes', s.pendentes]];\nbarras('g-sup', sup.map((x) => x[0]), sup.map((x) => x[1] || 0), { nome: 'Pedidos' });\ntabela('t-sup', ['Desfecho', 'Pedidos'], sup.map((x) => [x[0], x[1] || 0]));\n</script>\n</body>\n</html>`;\n}\n\n// ---- entrada ----\n\nconst linhas = $('Interações sem tokens').all();\nreturn $input.all().flatMap((it, i) => {\n  const r = it.json;\n  if (r.statusCode !== 200 || !r.body?.data) return [];\n  return [{ json: { id: linhas[i].json.id, ...extrairTokens(r.body.data.resultData?.runData) } }];\n});"
+      }
+    },
+    {
+      "id": "01338803-6090-476f-9964-8f4728a2823a",
+      "name": "Gravar tokens",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        1300,
+        300
+      ],
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "update agente_interacoes set tokens_entrada = $2, tokens_saida = $3, usou_reserva = $4 where id = $1::bigint returning id;",
+        "options": {
+          "queryReplacement": "={{ [ $json.id, $json.tokens_entrada, $json.tokens_saida, $json.usou_reserva ] }}"
+        }
+      },
+      "credentials": {
+        "postgres": {
+          "id": "@@CRED:supabase",
+          "name": "Supabase Postgres"
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 3000
+    },
+    {
+      "id": "2dc27b5f-d7a0-4525-a75a-18aee743cd33",
+      "name": "Resumo da coleta",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1560,
+        300
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "language": "javaScript",
+        "jsCode": "return [{ json: { coletadas: $input.all().filter((i) => i.json.id).length } }];"
+      },
+      "alwaysOutputData": true
+    },
+    {
+      "id": "9fa51aef-55ea-45ac-81cf-972971804c54",
+      "name": "Nada a coletar",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        780,
+        460
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "language": "javaScript",
+        "jsCode": "return [{ json: { coletadas: 0 } }];"
+      }
+    }
+  ],
+  "connections": {
+    "Chamado pelo S06": {
+      "main": [
+        [
+          {
+            "node": "Interações sem tokens",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "A cada 15 minutos": {
+      "main": [
+        [
+          {
+            "node": "Interações sem tokens",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Interações sem tokens": {
+      "main": [
+        [
+          {
+            "node": "Há interações?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Há interações?": {
+      "main": [
+        [
+          {
+            "node": "API: execução do agente",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Nada a coletar",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "API: execução do agente": {
+      "main": [
+        [
+          {
+            "node": "Extrair tokens",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Extrair tokens": {
+      "main": [
+        [
+          {
+            "node": "Gravar tokens",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Gravar tokens": {
+      "main": [
+        [
+          {
+            "node": "Resumo da coleta",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "America/Sao_Paulo",
+    "saveManualExecutions": true,
+    "saveDataErrorExecution": "all",
+    "saveDataSuccessExecution": "all",
+    "saveExecutionProgress": true,
+    "errorWorkflow": "@@WF:F14-A"
+  },
+  "meta": {
+    "codigo": "S06-COL",
+    "gerado_por": "scripts/02-trabalho-tecnico/n8n/gerar.ts"
+  }
+}

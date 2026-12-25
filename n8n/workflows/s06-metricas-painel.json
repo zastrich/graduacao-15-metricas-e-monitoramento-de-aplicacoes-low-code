@@ -1,0 +1,880 @@
+{
+  "name": "[S06] Métricas e painel",
+  "nodes": [
+    {
+      "id": "e58129c0-56d4-4b9b-be48-f7abdedb367e",
+      "name": "Todo dia às 08:05",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        0,
+        300
+      ],
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "cronExpression",
+              "expression": "5 8 * * *"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "bcde4f2f-deec-470a-9417-f71e5e5aabe1",
+      "name": "Painel (navegador)",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2.2,
+      "position": [
+        0,
+        460
+      ],
+      "parameters": {
+        "httpMethod": "GET",
+        "path": "sentinela/painel",
+        "authentication": "basicAuth",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "credentials": {
+        "httpBasicAuth": {
+          "id": "@@CRED:painel",
+          "name": "Sentinela (painel)"
+        }
+      },
+      "webhookId": "9026578c-4a6b-4e89-a94c-f7c4aa154fc5"
+    },
+    {
+      "id": "0704be37-cfab-4daa-851e-dc8e6060680c",
+      "name": "Métricas (API)",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2.2,
+      "position": [
+        0,
+        620
+      ],
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "sentinela/metricas",
+        "authentication": "headerAuth",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "@@CRED:sentinela",
+          "name": "Sentinela (token interno)"
+        }
+      },
+      "webhookId": "a61c4ab1-1b48-474f-8384-5d9cf1b5ffc0"
+    },
+    {
+      "id": "725d67fc-9ebe-4a0e-82c2-8553caed1929",
+      "name": "Destino: relatório",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        260,
+        300
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "language": "javaScript",
+        "jsCode": "return [{ json: { destino: 'telegram', coletar: true, horas: 24 } }];"
+      }
+    },
+    {
+      "id": "1db9758b-7bae-4a41-9923-51b98e76c8ea",
+      "name": "Destino: painel",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        260,
+        460
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "language": "javaScript",
+        "jsCode": "return [{ json: { destino: 'painel', coletar: false, horas: Math.min(168, Math.max(1, parseInt($json.query?.horas, 10) || 168)) } }];"
+      }
+    },
+    {
+      "id": "0ab3f96e-c225-463d-9e86-b1c5b81a3ee0",
+      "name": "Destino: API",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        260,
+        620
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "language": "javaScript",
+        "jsCode": "const b = $json.body || {};\nreturn [{ json: b.resumo === true ? { destino: 'telegram', coletar: true, horas: 24 } : { destino: 'json', coletar: b.coletar !== false, horas: Math.min(168, Math.max(1, parseInt(b.horas, 10) || 168)) } }];"
+      }
+    },
+    {
+      "id": "fe39a4dd-53a6-40d4-8466-8400f4a3112e",
+      "name": "Coletar tokens antes?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.3,
+      "position": [
+        520,
+        300
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": false,
+            "leftValue": "",
+            "typeValidation": "loose"
+          },
+          "conditions": [
+            {
+              "id": "ec7fcff5-4b92-4a40-8cf5-1686f420ed2f",
+              "leftValue": "={{ $json.coletar }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "looseTypeValidation": true,
+        "options": {}
+      }
+    },
+    {
+      "id": "f29ae0f8-f47f-4627-9d9c-9b5e1486f2aa",
+      "name": "Coletar tokens (S06-COL)",
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.3,
+      "position": [
+        780,
+        300
+      ],
+      "parameters": {
+        "source": "database",
+        "workflowId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "@@WF:S06-COL"
+        },
+        "mode": "once",
+        "options": {
+          "waitForSubWorkflow": true
+        }
+      },
+      "onError": "continueRegularOutput",
+      "alwaysOutputData": true
+    },
+    {
+      "id": "b7917eee-1b01-439e-974b-1f9918903c53",
+      "name": "Parâmetros",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1040,
+        300
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "language": "javaScript",
+        "jsCode": "const n = ['Destino: relatório', 'Destino: painel', 'Destino: API'].find((x) => $(x).isExecuted);\nreturn [{ json: { ...$(n).first().json, coletadas: $('Coletar tokens (S06-COL)').isExecuted ? ($('Coletar tokens (S06-COL)').first().json.coletadas ?? null) : null } }];"
+      }
+    },
+    {
+      "id": "7adaabe0-d508-477b-8d62-541173c9d7c6",
+      "name": "Indicadores do Supabase",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        1300,
+        300
+      ],
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "select sentinela_metricas($1::int) as m;",
+        "options": {
+          "queryReplacement": "={{ [ $json.horas ] }}"
+        }
+      },
+      "credentials": {
+        "postgres": {
+          "id": "@@CRED:supabase",
+          "name": "Supabase Postgres"
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 3000
+    },
+    {
+      "id": "8a03e632-dea7-44da-8194-fcbf3ca714b1",
+      "name": "Saúde dos workflows (S02)",
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.3,
+      "position": [
+        1560,
+        300
+      ],
+      "parameters": {
+        "source": "database",
+        "workflowId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "@@WF:S02-OPS"
+        },
+        "workflowInputs": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "ferramenta": "metricas_workflow",
+            "workflow": "",
+            "horas": "={{ $('Parâmetros').first().json.horas }}"
+          },
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "ferramenta",
+              "displayName": "ferramenta",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "any",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "workflow",
+              "displayName": "workflow",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "any",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "status",
+              "displayName": "status",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "any",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "horas",
+              "displayName": "horas",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "any",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "limite",
+              "displayName": "limite",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "any",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "execution_id",
+              "displayName": "execution_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "any",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "texto",
+              "displayName": "texto",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "any",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "causa",
+              "displayName": "causa",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "any",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "dias",
+              "displayName": "dias",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "any",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "motivo",
+              "displayName": "motivo",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "any",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "incidente_id",
+              "displayName": "incidente_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "any",
+              "canBeUsedToMatch": true,
+              "removed": true
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "mode": "once",
+        "options": {
+          "waitForSubWorkflow": true
+        }
+      },
+      "onError": "continueRegularOutput",
+      "alwaysOutputData": true
+    },
+    {
+      "id": "5056c9bf-673e-4ce3-93f0-b895e8bc0c4e",
+      "name": "Juntar indicadores",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1820,
+        300
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "language": "javaScript",
+        "jsCode": "// ---- regras/metricas.ts (gerado de TypeScript; não editar aqui) ----\nfunction extrairTokens(runData, nosPrincipal = ['Gemini principal'], nosReserva = ['Gemini reserva']) {\n    let entrada = 0;\n    let saida = 0;\n    let chamadas = 0;\n    let reserva = false;\n    for (const no of [...nosPrincipal, ...nosReserva]) {\n        for (const run of runData?.[no] ?? []) {\n            const itens = run?.data?.ai_languageModel?.[0] ?? [];\n            for (const it of itens) {\n                const u = it?.json?.tokenUsage ?? it?.json?.response?.tokenUsage;\n                if (!u)\n                    continue;\n                entrada += Number(u.promptTokens ?? 0);\n                saida += Number(u.completionTokens ?? 0);\n                chamadas++;\n            }\n            if (nosReserva.includes(no) && !run?.error && itens.length)\n                reserva = true;\n        }\n    }\n    return { tokens_entrada: entrada, tokens_saida: saida, chamadas_modelo: chamadas, usou_reserva: reserva };\n}\nconst fmtDuracao = (ms) => {\n    const n = Number(ms);\n    if (ms === null || ms === undefined || !Number.isFinite(n))\n        return '–';\n    if (n < 1000)\n        return `${Math.round(n)} ms`;\n    if (n < 60000)\n        return `${(n / 1000).toFixed(1).replace('.', ',')} s`;\n    if (n < 3600000)\n        return `${Math.round(n / 60000)} min`;\n    return `${(n / 3600000).toFixed(1).replace('.', ',')} h`;\n};\nconst fmtPct = (v) => (v === null || v === undefined || !Number.isFinite(Number(v)) ? '–' : `${String(Number(v)).replace('.', ',')}%`);\nconst fmtNum = (v) => (v === null || v === undefined || !Number.isFinite(Number(v)) ? '–' : Number(v).toLocaleString('pt-BR'));\nconst esc = (t) => String(t ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/\"/g, '&quot;');\nfunction juntarIndicadores(banco, saude) {\n    const m = typeof banco === 'string' ? JSON.parse(banco) : banco ?? {};\n    return {\n        ...m,\n        saude: saude && !saude.erro\n            ? {\n                total_execucoes: saude.total_execucoes ?? 0,\n                total_erros: saude.total_erros ?? 0,\n                taxa_sucesso_geral: saude.taxa_sucesso_geral ?? null,\n                por_workflow: (saude.por_workflow ?? []).slice(0, 20),\n            }\n            : { erro: saude?.erro ?? 'Saúde dos workflows indisponível.' },\n    };\n}\nfunction textoResumoDiario(m) {\n    const a = m.agente ?? {};\n    const s = m.supervisao ?? {};\n    const q = m.qualidade ?? {};\n    const i = m.incidentes ?? {};\n    const sa = m.saude ?? {};\n    const causas = (m.incidentes_por_causa ?? []).map((c) => `${esc(c.causa)} ${c.incidentes}`).join(', ') || 'nenhum';\n    const linhas = [\n        `📊 <b>Sentinela · resumo (${m.periodo_horas ?? 24} h)</b>`,\n        '',\n        `<b>Workflows:</b> ${fmtNum(sa.total_execucoes)} execuções, ${fmtNum(sa.total_erros)} erro(s), sucesso ${fmtPct(sa.taxa_sucesso_geral)}`,\n        `<b>Incidentes:</b> ${fmtNum(i.total)} (${fmtNum(i.recorrentes)} recorrente(s)) · ${causas}`,\n        `<b>Agente:</b> ${fmtNum(a.interacoes)} respostas · p50 ${fmtDuracao(a.duracao_p50_ms)} · p95 ${fmtDuracao(a.duracao_p95_ms)}`,\n        `   fonte citada ${fmtPct(a.taxa_fonte_citada_pct)} · insuficiente ${fmtPct(a.taxa_insuficiente_pct)} · erros ${fmtNum(a.erros)} · reserva ${fmtNum(a.usos_modelo_reserva)}`,\n        `   tokens ${fmtNum((a.tokens_entrada ?? 0) + (a.tokens_saida ?? 0))} · custo estimado US$ ${String(a.custo_estimado_usd ?? 0).replace('.', ',')} · 👍 ${fmtNum(a.feedback_positivo)} 👎 ${fmtNum(a.feedback_negativo)}`,\n        `<b>Supervisão:</b> ${fmtNum(s.propostas)} pedido(s) · ${fmtNum(s.executadas)} executado(s) · ${fmtNum(s.recusadas)} recusado(s) · ${fmtNum(s.expiradas)} expirado(s) · MTTA ${fmtDuracao((s.mtta_mediana_s ?? null) === null ? null : s.mtta_mediana_s * 1000)} · MTTR ${fmtDuracao((s.mttr_mediana_s ?? null) === null ? null : s.mttr_mediana_s * 1000)}`,\n    ];\n    if (q.rodada)\n        linhas.push(`<b>Qualidade (S07):</b> acerto de fonte ${fmtPct(q.acerto_fonte_pct)} · recusa correta ${fmtPct(q.recusa_correta_pct)} · fidelidade ${String(q.fidelidade_media ?? '–').replace('.', ',')}`);\n    return linhas.join('\\n');\n}\nfunction gerarPainel(m) {\n    const dados = JSON.stringify(m).replace(/</g, '\\\\u003c');\n    const a = m.agente ?? {};\n    const s = m.supervisao ?? {};\n    const q = m.qualidade ?? {};\n    const i = m.incidentes ?? {};\n    const sa = m.saude ?? {};\n    const tile = (rotulo, valor, nota = '') => `<div class=\"tile\"><div class=\"tile-label\">${esc(rotulo)}</div><div class=\"tile-value\">${esc(valor)}</div>${nota ? `<div class=\"tile-note\">${esc(nota)}</div>` : ''}</div>`;\n    const ms = (seg) => (seg === null || seg === undefined ? null : Number(seg) * 1000);\n    const linhasSaude = (sa.por_workflow ?? [])\n        .map((w) => `<tr><td>${esc(w.workflow)}</td><td class=\"n\">${fmtNum(w.execucoes)}</td><td class=\"n\">${fmtNum(w.erro)}</td><td class=\"n\">${fmtPct(w.taxa_sucesso)}</td><td class=\"n\">${fmtDuracao(w.duracao_p50_ms)}</td><td class=\"n\">${fmtDuracao(w.duracao_p95_ms)}</td></tr>`)\n        .join('');\n    const linhasQual = (m.qualidade_historico ?? [])\n        .map((r) => `<tr><td>${esc(r.rodada)}</td><td class=\"n\">${fmtNum(r.perguntas)}</td><td class=\"n\">${fmtPct(r.acerto_fonte_pct)}</td><td class=\"n\">${fmtPct(r.recusa_correta_pct)}</td><td class=\"n\">${String(r.fidelidade_media ?? '–').replace('.', ',')}</td></tr>`)\n        .join('');\n    return `<!DOCTYPE html>\n<html lang=\"pt-BR\">\n<head>\n<meta charset=\"utf-8\">\n<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n<title>Sentinela · painel de métricas</title>\n<script src=\"https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js\"></script>\n<style>\n.viz-root { color-scheme: light; --surface-0:#f6f6f4; --surface-1:#ffffff; --border:#e3e3e0; --grid:#ececea;\n  --text-primary:#191919; --text-secondary:#666666; --series-1:#257de0; --good:#0aac23; --critical:#dc3c3d; }\n@media (prefers-color-scheme: dark) { .viz-root { color-scheme: dark; --surface-0:#111111; --surface-1:#191919; --border:#2c2c2c; --grid:#262626;\n  --text-primary:#efefef; --text-secondary:#9c9c9c; --series-1:#338ced; --good:#0aac23; --critical:#dc3c3d; } }\n* { box-sizing: border-box; }\nbody { margin:0; font:14px/1.45 system-ui, -apple-system, \"Segoe UI\", Roboto, sans-serif; }\n.viz-root { background:var(--surface-0); color:var(--text-primary); min-height:100vh; padding:24px; }\nheader { display:flex; justify-content:space-between; align-items:baseline; flex-wrap:wrap; gap:8px; margin-bottom:20px; }\nh1 { font-size:20px; margin:0; } h2 { font-size:15px; margin:0 0 12px; }\n.meta { color:var(--text-secondary); font-size:12px; }\n.grid { display:grid; gap:16px; grid-template-columns:repeat(auto-fit, minmax(160px, 1fr)); margin-bottom:16px; }\n.cards { display:grid; gap:16px; grid-template-columns:repeat(auto-fit, minmax(340px, 1fr)); margin-bottom:16px; }\n.tile, .card { background:var(--surface-1); border:1px solid var(--border); border-radius:10px; padding:14px 16px; }\n.tile-label { color:var(--text-secondary); font-size:12px; }\n.tile-value { font-size:22px; white-space:nowrap; font-weight:600; margin-top:2px; font-variant-numeric:tabular-nums; }\n.tile-note { color:var(--text-secondary); font-size:12px; margin-top:2px; }\n.chart { position:relative; height:220px; }\ntable { width:100%; border-collapse:collapse; font-size:13px; }\nth, td { text-align:left; padding:6px 8px; border-bottom:1px solid var(--grid); }\nth { color:var(--text-secondary); font-weight:500; } td.n, th.n { text-align:right; font-variant-numeric:tabular-nums; }\ndetails { margin-top:8px; color:var(--text-secondary); font-size:12px; } summary { cursor:pointer; }\n.section-title { margin:24px 0 10px; font-size:13px; color:var(--text-secondary); text-transform:uppercase; letter-spacing:.04em; }\n</style>\n</head>\n<body>\n<div class=\"viz-root\">\n<header>\n  <h1>Sentinela · painel de métricas</h1>\n  <div class=\"meta\">Janela de ${esc(m.periodo_horas)} h · gerado em ${esc(new Date(m.gerado_em ?? Date.now()).toLocaleString('pt-BR', { timeZone: 'America/Sao_Paulo' }))}</div>\n</header>\n\n<div class=\"section-title\">Saúde dos fluxos e incidentes</div>\n<div class=\"grid\">\n  ${tile('Execuções', fmtNum(sa.total_execucoes), `${fmtNum(sa.total_erros)} com erro`)}\n  ${tile('Taxa de sucesso', fmtPct(sa.taxa_sucesso_geral))}\n  ${tile('Incidentes', fmtNum(i.total), `${fmtNum(i.recorrentes)} recorrente(s)`)}\n  ${tile('MTTA (mediana)', fmtDuracao(ms(s.mtta_mediana_s)), 'pedido → decisão humana')}\n  ${tile('MTTR (mediana)', fmtDuracao(ms(s.mttr_mediana_s)), 'incidente → ação executada')}\n</div>\n\n<div class=\"section-title\">Agente</div>\n<div class=\"grid\">\n  ${tile('Respostas', fmtNum(a.interacoes))}\n  ${tile('Tempo p50 / p95', `${fmtDuracao(a.duracao_p50_ms)} / ${fmtDuracao(a.duracao_p95_ms)}`)}\n  ${tile('Com fonte citada', fmtPct(a.taxa_fonte_citada_pct))}\n  ${tile('Informação insuficiente', fmtPct(a.taxa_insuficiente_pct))}\n  ${tile('Tokens por resposta', fmtNum(a.tokens_medios_por_resposta), `custo estimado US$ ${String(a.custo_estimado_usd ?? 0).replace('.', ',')}`)}\n  ${tile('Erros · reserva', `${fmtNum(a.erros)} · ${fmtNum(a.usos_modelo_reserva)}`, 'falhas do agente · uso do modelo reserva')}\n  ${tile('Feedback', `👍 ${fmtNum(a.feedback_positivo)} · 👎 ${fmtNum(a.feedback_negativo)}`)}\n</div>\n\n<div class=\"cards\">\n  <div class=\"card\"><h2>Respostas do agente por dia</h2><div class=\"chart\"><canvas id=\"g-dia\" role=\"img\" aria-label=\"Respostas do agente por dia\"></canvas></div>\n    <details><summary>Ver tabela</summary><table id=\"t-dia\"></table></details></div>\n  <div class=\"card\"><h2>Incidentes por causa</h2><div class=\"chart\"><canvas id=\"g-causa\" role=\"img\" aria-label=\"Incidentes por causa\"></canvas></div>\n    <details><summary>Ver tabela</summary><table id=\"t-causa\"></table></details></div>\n  <div class=\"card\"><h2>Supervisão humana: pedidos de ação</h2><div class=\"chart\"><canvas id=\"g-sup\" role=\"img\" aria-label=\"Pedidos de ação por desfecho\"></canvas></div>\n    <details><summary>Ver tabela</summary><table id=\"t-sup\"></table></details></div>\n</div>\n\n<div class=\"section-title\">Qualidade das respostas (S07)</div>\n<div class=\"grid\">\n  ${tile('Acerto de fonte', fmtPct(q.acerto_fonte_pct), 'documento esperado citado')}\n  ${tile('Recusa correta', fmtPct(q.recusa_correta_pct), q.rodada ? `${fmtNum(q.falsas_recusas)} falsa(s) recusa(s)` : 'recusa só sem base')}\n  ${tile('Fidelidade média', String(q.fidelidade_media ?? '–').replace('.', ','), 'IA como juíza, 0 a 1')}\n  ${tile('Última rodada', q.rodada ? `${fmtNum(q.perguntas)} perguntas` : 'nenhuma', q.rodada ? String(q.rodada) : '')}\n</div>\n<div class=\"cards\">\n  <div class=\"card\"><h2>Rodadas de avaliação</h2>\n    <table><thead><tr><th>Rodada</th><th class=\"n\">Perguntas</th><th class=\"n\">Acerto de fonte</th><th class=\"n\">Recusa correta</th><th class=\"n\">Fidelidade</th></tr></thead><tbody>${linhasQual || '<tr><td colspan=\"5\">Nenhuma rodada ainda.</td></tr>'}</tbody></table></div>\n  <div class=\"card\"><h2>Workflows (API do n8n)</h2>\n    <table><thead><tr><th>Workflow</th><th class=\"n\">Exec.</th><th class=\"n\">Erros</th><th class=\"n\">Sucesso</th><th class=\"n\">p50</th><th class=\"n\">p95</th></tr></thead><tbody>${linhasSaude || '<tr><td colspan=\"6\">Nenhuma execução na janela.</td></tr>'}</tbody></table></div>\n</div>\n</div>\n<script>\nconst M = ${dados};\nconst css = (v) => getComputedStyle(document.querySelector('.viz-root')).getPropertyValue(v).trim();\nfunction tabela(id, cab, linhas) {\n  document.getElementById(id).innerHTML = '<thead><tr>' + cab.map((c, i) => '<th' + (i ? ' class=\"n\"' : '') + '>' + c + '</th>').join('') + '</tr></thead><tbody>' +\n    linhas.map((l) => '<tr>' + l.map((v, i) => '<td' + (i ? ' class=\"n\"' : '') + '>' + v + '</td>').join('') + '</tr>').join('') + '</tbody>';\n}\nfunction barras(id, rotulos, valores, opc = {}) {\n  if (!window.Chart) return;\n  new Chart(document.getElementById(id), {\n    type: 'bar',\n    data: { labels: rotulos, datasets: [{ label: opc.nome || '', data: valores, backgroundColor: opc.cores || css('--series-1'), borderRadius: 4, borderSkipped: 'start', maxBarThickness: 28, categoryPercentage: 0.7 }] },\n    options: { indexAxis: opc.horizontal ? 'y' : 'x', responsive: true, maintainAspectRatio: false, plugins: { legend: { display: false },\n      tooltip: { callbacks: { label: (c) => ' ' + (opc.nome ? opc.nome + ': ' : '') + c.formattedValue } } },\n      scales: { x: { grid: { display: !!opc.horizontal, color: css('--grid') }, ticks: { color: css('--text-secondary'), precision: 0, maxRotation: 0, autoSkip: false, font: { size: 11 } }, border: { display: false } },\n                y: { grid: { display: !opc.horizontal, color: css('--grid') }, ticks: { color: css('--text-secondary'), precision: 0 }, border: { display: false }, beginAtZero: true } } },\n  });\n}\nconst dias = M.agente_por_dia || [];\nbarras('g-dia', dias.map((d) => d.dia.slice(5).split('-').reverse().join('/')), dias.map((d) => d.interacoes), { nome: 'Respostas' });\ntabela('t-dia', ['Dia', 'Respostas', 'p50 (ms)', 'p95 (ms)'], dias.map((d) => [d.dia, d.interacoes, d.p50_ms, d.p95_ms]));\nconst causas = M.incidentes_por_causa || [];\nbarras('g-causa', causas.map((c) => c.causa), causas.map((c) => c.incidentes), { nome: 'Incidentes', horizontal: true });\ntabela('t-causa', ['Causa', 'Incidentes', 'Ocorrências'], causas.map((c) => [c.causa, c.incidentes, c.ocorrencias]));\nconst s = M.supervisao || {};\nconst sup = [['Propostos', s.propostas], ['Executados', s.executadas], ['Falharam', s.falharam], ['Recusados', s.recusadas], ['Expirados', s.expiradas], ['Pendentes', s.pendentes]];\nbarras('g-sup', sup.map((x) => x[0]), sup.map((x) => x[1] || 0), { nome: 'Pedidos' });\ntabela('t-sup', ['Desfecho', 'Pedidos'], sup.map((x) => [x[0], x[1] || 0]));\n</script>\n</body>\n</html>`;\n}\n\n// ---- entrada ----\n\nconst p = $('Parâmetros').first().json;\nconst ind = juntarIndicadores($('Indicadores do Supabase').first().json.m, $input.first().json);\nind.tokens_coletados_agora = p.coletadas;\nreturn [{ json: { destino: p.destino, indicadores: ind } }];"
+      }
+    },
+    {
+      "id": "b1b6b6bc-471b-407b-8f4c-471ce656d627",
+      "name": "Destino",
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3.4,
+      "position": [
+        2080,
+        300
+      ],
+      "parameters": {
+        "mode": "rules",
+        "rules": {
+          "values": [
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": false,
+                  "leftValue": "",
+                  "typeValidation": "loose"
+                },
+                "conditions": [
+                  {
+                    "id": "b972863f-effd-4f6a-8296-7f93808997e5",
+                    "leftValue": "={{ $json.destino }}",
+                    "rightValue": "telegram",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "telegram"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": false,
+                  "leftValue": "",
+                  "typeValidation": "loose"
+                },
+                "conditions": [
+                  {
+                    "id": "4637d2a0-15ee-429c-86dd-04db7a4de8d8",
+                    "leftValue": "={{ $json.destino }}",
+                    "rightValue": "painel",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "painel"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": false,
+                  "leftValue": "",
+                  "typeValidation": "loose"
+                },
+                "conditions": [
+                  {
+                    "id": "2366207f-c330-4290-8c81-173c2f91b0a3",
+                    "leftValue": "={{ $json.destino }}",
+                    "rightValue": "json",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "json"
+            }
+          ]
+        },
+        "looseTypeValidation": true,
+        "options": {
+          "fallbackOutput": "extra",
+          "renameFallbackOutput": "outros"
+        }
+      }
+    },
+    {
+      "id": "5d907ae5-2639-4aba-aaf8-54f4e242f2a0",
+      "name": "Texto do resumo diário",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2340,
+        300
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "language": "javaScript",
+        "jsCode": "// ---- regras/metricas.ts (gerado de TypeScript; não editar aqui) ----\nfunction extrairTokens(runData, nosPrincipal = ['Gemini principal'], nosReserva = ['Gemini reserva']) {\n    let entrada = 0;\n    let saida = 0;\n    let chamadas = 0;\n    let reserva = false;\n    for (const no of [...nosPrincipal, ...nosReserva]) {\n        for (const run of runData?.[no] ?? []) {\n            const itens = run?.data?.ai_languageModel?.[0] ?? [];\n            for (const it of itens) {\n                const u = it?.json?.tokenUsage ?? it?.json?.response?.tokenUsage;\n                if (!u)\n                    continue;\n                entrada += Number(u.promptTokens ?? 0);\n                saida += Number(u.completionTokens ?? 0);\n                chamadas++;\n            }\n            if (nosReserva.includes(no) && !run?.error && itens.length)\n                reserva = true;\n        }\n    }\n    return { tokens_entrada: entrada, tokens_saida: saida, chamadas_modelo: chamadas, usou_reserva: reserva };\n}\nconst fmtDuracao = (ms) => {\n    const n = Number(ms);\n    if (ms === null || ms === undefined || !Number.isFinite(n))\n        return '–';\n    if (n < 1000)\n        return `${Math.round(n)} ms`;\n    if (n < 60000)\n        return `${(n / 1000).toFixed(1).replace('.', ',')} s`;\n    if (n < 3600000)\n        return `${Math.round(n / 60000)} min`;\n    return `${(n / 3600000).toFixed(1).replace('.', ',')} h`;\n};\nconst fmtPct = (v) => (v === null || v === undefined || !Number.isFinite(Number(v)) ? '–' : `${String(Number(v)).replace('.', ',')}%`);\nconst fmtNum = (v) => (v === null || v === undefined || !Number.isFinite(Number(v)) ? '–' : Number(v).toLocaleString('pt-BR'));\nconst esc = (t) => String(t ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/\"/g, '&quot;');\nfunction juntarIndicadores(banco, saude) {\n    const m = typeof banco === 'string' ? JSON.parse(banco) : banco ?? {};\n    return {\n        ...m,\n        saude: saude && !saude.erro\n            ? {\n                total_execucoes: saude.total_execucoes ?? 0,\n                total_erros: saude.total_erros ?? 0,\n                taxa_sucesso_geral: saude.taxa_sucesso_geral ?? null,\n                por_workflow: (saude.por_workflow ?? []).slice(0, 20),\n            }\n            : { erro: saude?.erro ?? 'Saúde dos workflows indisponível.' },\n    };\n}\nfunction textoResumoDiario(m) {\n    const a = m.agente ?? {};\n    const s = m.supervisao ?? {};\n    const q = m.qualidade ?? {};\n    const i = m.incidentes ?? {};\n    const sa = m.saude ?? {};\n    const causas = (m.incidentes_por_causa ?? []).map((c) => `${esc(c.causa)} ${c.incidentes}`).join(', ') || 'nenhum';\n    const linhas = [\n        `📊 <b>Sentinela · resumo (${m.periodo_horas ?? 24} h)</b>`,\n        '',\n        `<b>Workflows:</b> ${fmtNum(sa.total_execucoes)} execuções, ${fmtNum(sa.total_erros)} erro(s), sucesso ${fmtPct(sa.taxa_sucesso_geral)}`,\n        `<b>Incidentes:</b> ${fmtNum(i.total)} (${fmtNum(i.recorrentes)} recorrente(s)) · ${causas}`,\n        `<b>Agente:</b> ${fmtNum(a.interacoes)} respostas · p50 ${fmtDuracao(a.duracao_p50_ms)} · p95 ${fmtDuracao(a.duracao_p95_ms)}`,\n        `   fonte citada ${fmtPct(a.taxa_fonte_citada_pct)} · insuficiente ${fmtPct(a.taxa_insuficiente_pct)} · erros ${fmtNum(a.erros)} · reserva ${fmtNum(a.usos_modelo_reserva)}`,\n        `   tokens ${fmtNum((a.tokens_entrada ?? 0) + (a.tokens_saida ?? 0))} · custo estimado US$ ${String(a.custo_estimado_usd ?? 0).replace('.', ',')} · 👍 ${fmtNum(a.feedback_positivo)} 👎 ${fmtNum(a.feedback_negativo)}`,\n        `<b>Supervisão:</b> ${fmtNum(s.propostas)} pedido(s) · ${fmtNum(s.executadas)} executado(s) · ${fmtNum(s.recusadas)} recusado(s) · ${fmtNum(s.expiradas)} expirado(s) · MTTA ${fmtDuracao((s.mtta_mediana_s ?? null) === null ? null : s.mtta_mediana_s * 1000)} · MTTR ${fmtDuracao((s.mttr_mediana_s ?? null) === null ? null : s.mttr_mediana_s * 1000)}`,\n    ];\n    if (q.rodada)\n        linhas.push(`<b>Qualidade (S07):</b> acerto de fonte ${fmtPct(q.acerto_fonte_pct)} · recusa correta ${fmtPct(q.recusa_correta_pct)} · fidelidade ${String(q.fidelidade_media ?? '–').replace('.', ',')}`);\n    return linhas.join('\\n');\n}\nfunction gerarPainel(m) {\n    const dados = JSON.stringify(m).replace(/</g, '\\\\u003c');\n    const a = m.agente ?? {};\n    const s = m.supervisao ?? {};\n    const q = m.qualidade ?? {};\n    const i = m.incidentes ?? {};\n    const sa = m.saude ?? {};\n    const tile = (rotulo, valor, nota = '') => `<div class=\"tile\"><div class=\"tile-label\">${esc(rotulo)}</div><div class=\"tile-value\">${esc(valor)}</div>${nota ? `<div class=\"tile-note\">${esc(nota)}</div>` : ''}</div>`;\n    const ms = (seg) => (seg === null || seg === undefined ? null : Number(seg) * 1000);\n    const linhasSaude = (sa.por_workflow ?? [])\n        .map((w) => `<tr><td>${esc(w.workflow)}</td><td class=\"n\">${fmtNum(w.execucoes)}</td><td class=\"n\">${fmtNum(w.erro)}</td><td class=\"n\">${fmtPct(w.taxa_sucesso)}</td><td class=\"n\">${fmtDuracao(w.duracao_p50_ms)}</td><td class=\"n\">${fmtDuracao(w.duracao_p95_ms)}</td></tr>`)\n        .join('');\n    const linhasQual = (m.qualidade_historico ?? [])\n        .map((r) => `<tr><td>${esc(r.rodada)}</td><td class=\"n\">${fmtNum(r.perguntas)}</td><td class=\"n\">${fmtPct(r.acerto_fonte_pct)}</td><td class=\"n\">${fmtPct(r.recusa_correta_pct)}</td><td class=\"n\">${String(r.fidelidade_media ?? '–').replace('.', ',')}</td></tr>`)\n        .join('');\n    return `<!DOCTYPE html>\n<html lang=\"pt-BR\">\n<head>\n<meta charset=\"utf-8\">\n<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n<title>Sentinela · painel de métricas</title>\n<script src=\"https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js\"></script>\n<style>\n.viz-root { color-scheme: light; --surface-0:#f6f6f4; --surface-1:#ffffff; --border:#e3e3e0; --grid:#ececea;\n  --text-primary:#191919; --text-secondary:#666666; --series-1:#257de0; --good:#0aac23; --critical:#dc3c3d; }\n@media (prefers-color-scheme: dark) { .viz-root { color-scheme: dark; --surface-0:#111111; --surface-1:#191919; --border:#2c2c2c; --grid:#262626;\n  --text-primary:#efefef; --text-secondary:#9c9c9c; --series-1:#338ced; --good:#0aac23; --critical:#dc3c3d; } }\n* { box-sizing: border-box; }\nbody { margin:0; font:14px/1.45 system-ui, -apple-system, \"Segoe UI\", Roboto, sans-serif; }\n.viz-root { background:var(--surface-0); color:var(--text-primary); min-height:100vh; padding:24px; }\nheader { display:flex; justify-content:space-between; align-items:baseline; flex-wrap:wrap; gap:8px; margin-bottom:20px; }\nh1 { font-size:20px; margin:0; } h2 { font-size:15px; margin:0 0 12px; }\n.meta { color:var(--text-secondary); font-size:12px; }\n.grid { display:grid; gap:16px; grid-template-columns:repeat(auto-fit, minmax(160px, 1fr)); margin-bottom:16px; }\n.cards { display:grid; gap:16px; grid-template-columns:repeat(auto-fit, minmax(340px, 1fr)); margin-bottom:16px; }\n.tile, .card { background:var(--surface-1); border:1px solid var(--border); border-radius:10px; padding:14px 16px; }\n.tile-label { color:var(--text-secondary); font-size:12px; }\n.tile-value { font-size:22px; white-space:nowrap; font-weight:600; margin-top:2px; font-variant-numeric:tabular-nums; }\n.tile-note { color:var(--text-secondary); font-size:12px; margin-top:2px; }\n.chart { position:relative; height:220px; }\ntable { width:100%; border-collapse:collapse; font-size:13px; }\nth, td { text-align:left; padding:6px 8px; border-bottom:1px solid var(--grid); }\nth { color:var(--text-secondary); font-weight:500; } td.n, th.n { text-align:right; font-variant-numeric:tabular-nums; }\ndetails { margin-top:8px; color:var(--text-secondary); font-size:12px; } summary { cursor:pointer; }\n.section-title { margin:24px 0 10px; font-size:13px; color:var(--text-secondary); text-transform:uppercase; letter-spacing:.04em; }\n</style>\n</head>\n<body>\n<div class=\"viz-root\">\n<header>\n  <h1>Sentinela · painel de métricas</h1>\n  <div class=\"meta\">Janela de ${esc(m.periodo_horas)} h · gerado em ${esc(new Date(m.gerado_em ?? Date.now()).toLocaleString('pt-BR', { timeZone: 'America/Sao_Paulo' }))}</div>\n</header>\n\n<div class=\"section-title\">Saúde dos fluxos e incidentes</div>\n<div class=\"grid\">\n  ${tile('Execuções', fmtNum(sa.total_execucoes), `${fmtNum(sa.total_erros)} com erro`)}\n  ${tile('Taxa de sucesso', fmtPct(sa.taxa_sucesso_geral))}\n  ${tile('Incidentes', fmtNum(i.total), `${fmtNum(i.recorrentes)} recorrente(s)`)}\n  ${tile('MTTA (mediana)', fmtDuracao(ms(s.mtta_mediana_s)), 'pedido → decisão humana')}\n  ${tile('MTTR (mediana)', fmtDuracao(ms(s.mttr_mediana_s)), 'incidente → ação executada')}\n</div>\n\n<div class=\"section-title\">Agente</div>\n<div class=\"grid\">\n  ${tile('Respostas', fmtNum(a.interacoes))}\n  ${tile('Tempo p50 / p95', `${fmtDuracao(a.duracao_p50_ms)} / ${fmtDuracao(a.duracao_p95_ms)}`)}\n  ${tile('Com fonte citada', fmtPct(a.taxa_fonte_citada_pct))}\n  ${tile('Informação insuficiente', fmtPct(a.taxa_insuficiente_pct))}\n  ${tile('Tokens por resposta', fmtNum(a.tokens_medios_por_resposta), `custo estimado US$ ${String(a.custo_estimado_usd ?? 0).replace('.', ',')}`)}\n  ${tile('Erros · reserva', `${fmtNum(a.erros)} · ${fmtNum(a.usos_modelo_reserva)}`, 'falhas do agente · uso do modelo reserva')}\n  ${tile('Feedback', `👍 ${fmtNum(a.feedback_positivo)} · 👎 ${fmtNum(a.feedback_negativo)}`)}\n</div>\n\n<div class=\"cards\">\n  <div class=\"card\"><h2>Respostas do agente por dia</h2><div class=\"chart\"><canvas id=\"g-dia\" role=\"img\" aria-label=\"Respostas do agente por dia\"></canvas></div>\n    <details><summary>Ver tabela</summary><table id=\"t-dia\"></table></details></div>\n  <div class=\"card\"><h2>Incidentes por causa</h2><div class=\"chart\"><canvas id=\"g-causa\" role=\"img\" aria-label=\"Incidentes por causa\"></canvas></div>\n    <details><summary>Ver tabela</summary><table id=\"t-causa\"></table></details></div>\n  <div class=\"card\"><h2>Supervisão humana: pedidos de ação</h2><div class=\"chart\"><canvas id=\"g-sup\" role=\"img\" aria-label=\"Pedidos de ação por desfecho\"></canvas></div>\n    <details><summary>Ver tabela</summary><table id=\"t-sup\"></table></details></div>\n</div>\n\n<div class=\"section-title\">Qualidade das respostas (S07)</div>\n<div class=\"grid\">\n  ${tile('Acerto de fonte', fmtPct(q.acerto_fonte_pct), 'documento esperado citado')}\n  ${tile('Recusa correta', fmtPct(q.recusa_correta_pct), q.rodada ? `${fmtNum(q.falsas_recusas)} falsa(s) recusa(s)` : 'recusa só sem base')}\n  ${tile('Fidelidade média', String(q.fidelidade_media ?? '–').replace('.', ','), 'IA como juíza, 0 a 1')}\n  ${tile('Última rodada', q.rodada ? `${fmtNum(q.perguntas)} perguntas` : 'nenhuma', q.rodada ? String(q.rodada) : '')}\n</div>\n<div class=\"cards\">\n  <div class=\"card\"><h2>Rodadas de avaliação</h2>\n    <table><thead><tr><th>Rodada</th><th class=\"n\">Perguntas</th><th class=\"n\">Acerto de fonte</th><th class=\"n\">Recusa correta</th><th class=\"n\">Fidelidade</th></tr></thead><tbody>${linhasQual || '<tr><td colspan=\"5\">Nenhuma rodada ainda.</td></tr>'}</tbody></table></div>\n  <div class=\"card\"><h2>Workflows (API do n8n)</h2>\n    <table><thead><tr><th>Workflow</th><th class=\"n\">Exec.</th><th class=\"n\">Erros</th><th class=\"n\">Sucesso</th><th class=\"n\">p50</th><th class=\"n\">p95</th></tr></thead><tbody>${linhasSaude || '<tr><td colspan=\"6\">Nenhuma execução na janela.</td></tr>'}</tbody></table></div>\n</div>\n</div>\n<script>\nconst M = ${dados};\nconst css = (v) => getComputedStyle(document.querySelector('.viz-root')).getPropertyValue(v).trim();\nfunction tabela(id, cab, linhas) {\n  document.getElementById(id).innerHTML = '<thead><tr>' + cab.map((c, i) => '<th' + (i ? ' class=\"n\"' : '') + '>' + c + '</th>').join('') + '</tr></thead><tbody>' +\n    linhas.map((l) => '<tr>' + l.map((v, i) => '<td' + (i ? ' class=\"n\"' : '') + '>' + v + '</td>').join('') + '</tr>').join('') + '</tbody>';\n}\nfunction barras(id, rotulos, valores, opc = {}) {\n  if (!window.Chart) return;\n  new Chart(document.getElementById(id), {\n    type: 'bar',\n    data: { labels: rotulos, datasets: [{ label: opc.nome || '', data: valores, backgroundColor: opc.cores || css('--series-1'), borderRadius: 4, borderSkipped: 'start', maxBarThickness: 28, categoryPercentage: 0.7 }] },\n    options: { indexAxis: opc.horizontal ? 'y' : 'x', responsive: true, maintainAspectRatio: false, plugins: { legend: { display: false },\n      tooltip: { callbacks: { label: (c) => ' ' + (opc.nome ? opc.nome + ': ' : '') + c.formattedValue } } },\n      scales: { x: { grid: { display: !!opc.horizontal, color: css('--grid') }, ticks: { color: css('--text-secondary'), precision: 0, maxRotation: 0, autoSkip: false, font: { size: 11 } }, border: { display: false } },\n                y: { grid: { display: !opc.horizontal, color: css('--grid') }, ticks: { color: css('--text-secondary'), precision: 0 }, border: { display: false }, beginAtZero: true } } },\n  });\n}\nconst dias = M.agente_por_dia || [];\nbarras('g-dia', dias.map((d) => d.dia.slice(5).split('-').reverse().join('/')), dias.map((d) => d.interacoes), { nome: 'Respostas' });\ntabela('t-dia', ['Dia', 'Respostas', 'p50 (ms)', 'p95 (ms)'], dias.map((d) => [d.dia, d.interacoes, d.p50_ms, d.p95_ms]));\nconst causas = M.incidentes_por_causa || [];\nbarras('g-causa', causas.map((c) => c.causa), causas.map((c) => c.incidentes), { nome: 'Incidentes', horizontal: true });\ntabela('t-causa', ['Causa', 'Incidentes', 'Ocorrências'], causas.map((c) => [c.causa, c.incidentes, c.ocorrencias]));\nconst s = M.supervisao || {};\nconst sup = [['Propostos', s.propostas], ['Executados', s.executadas], ['Falharam', s.falharam], ['Recusados', s.recusadas], ['Expirados', s.expiradas], ['Pendentes', s.pendentes]];\nbarras('g-sup', sup.map((x) => x[0]), sup.map((x) => x[1] || 0), { nome: 'Pedidos' });\ntabela('t-sup', ['Desfecho', 'Pedidos'], sup.map((x) => [x[0], x[1] || 0]));\n</script>\n</body>\n</html>`;\n}\n\n// ---- entrada ----\n\nreturn [{ json: { texto: textoResumoDiario($input.first().json.indicadores) } }];"
+      }
+    },
+    {
+      "id": "20ba790a-7541-4ccc-8055-a84b69afceb5",
+      "name": "Enviar resumo diário",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        2600,
+        300
+      ],
+      "parameters": {
+        "resource": "message",
+        "operation": "sendMessage",
+        "chatId": "@@CFG:TELEGRAM_CHAT_ID",
+        "text": "={{ $json.texto }}",
+        "additionalFields": {
+          "appendAttribution": false,
+          "parse_mode": "HTML"
+        }
+      },
+      "credentials": {
+        "telegramApi": {
+          "id": "@@CRED:telegram",
+          "name": "Telegram Bot"
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 2,
+      "waitBetweenTries": 2000
+    },
+    {
+      "id": "93ffda91-1b1f-49ed-8601-157ef473b0dc",
+      "name": "Pedido pela API?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.3,
+      "position": [
+        2860,
+        300
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": false,
+            "leftValue": "",
+            "typeValidation": "loose"
+          },
+          "conditions": [
+            {
+              "id": "1cab43f4-c39f-4c3d-ac2c-a0fdcd92da2d",
+              "leftValue": "={{ $('Destino: API').isExecuted }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "looseTypeValidation": true,
+        "options": {}
+      }
+    },
+    {
+      "id": "43408b7d-9841-4d10-ae4e-13b3e322f38a",
+      "name": "Responder envio",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.5,
+      "position": [
+        3120,
+        300
+      ],
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify({ enviado: true, texto: $('Texto do resumo diário').first().json.texto }) }}",
+        "options": {}
+      }
+    },
+    {
+      "id": "c24cc252-8aea-4e66-80c2-a512a8837675",
+      "name": "Fim (agendado)",
+      "type": "n8n-nodes-base.noOp",
+      "typeVersion": 1,
+      "position": [
+        3120,
+        460
+      ],
+      "parameters": {}
+    },
+    {
+      "id": "a023a620-28db-4adb-ada6-353a6cded67b",
+      "name": "Gerar painel HTML",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2340,
+        460
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "language": "javaScript",
+        "jsCode": "// ---- regras/metricas.ts (gerado de TypeScript; não editar aqui) ----\nfunction extrairTokens(runData, nosPrincipal = ['Gemini principal'], nosReserva = ['Gemini reserva']) {\n    let entrada = 0;\n    let saida = 0;\n    let chamadas = 0;\n    let reserva = false;\n    for (const no of [...nosPrincipal, ...nosReserva]) {\n        for (const run of runData?.[no] ?? []) {\n            const itens = run?.data?.ai_languageModel?.[0] ?? [];\n            for (const it of itens) {\n                const u = it?.json?.tokenUsage ?? it?.json?.response?.tokenUsage;\n                if (!u)\n                    continue;\n                entrada += Number(u.promptTokens ?? 0);\n                saida += Number(u.completionTokens ?? 0);\n                chamadas++;\n            }\n            if (nosReserva.includes(no) && !run?.error && itens.length)\n                reserva = true;\n        }\n    }\n    return { tokens_entrada: entrada, tokens_saida: saida, chamadas_modelo: chamadas, usou_reserva: reserva };\n}\nconst fmtDuracao = (ms) => {\n    const n = Number(ms);\n    if (ms === null || ms === undefined || !Number.isFinite(n))\n        return '–';\n    if (n < 1000)\n        return `${Math.round(n)} ms`;\n    if (n < 60000)\n        return `${(n / 1000).toFixed(1).replace('.', ',')} s`;\n    if (n < 3600000)\n        return `${Math.round(n / 60000)} min`;\n    return `${(n / 3600000).toFixed(1).replace('.', ',')} h`;\n};\nconst fmtPct = (v) => (v === null || v === undefined || !Number.isFinite(Number(v)) ? '–' : `${String(Number(v)).replace('.', ',')}%`);\nconst fmtNum = (v) => (v === null || v === undefined || !Number.isFinite(Number(v)) ? '–' : Number(v).toLocaleString('pt-BR'));\nconst esc = (t) => String(t ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/\"/g, '&quot;');\nfunction juntarIndicadores(banco, saude) {\n    const m = typeof banco === 'string' ? JSON.parse(banco) : banco ?? {};\n    return {\n        ...m,\n        saude: saude && !saude.erro\n            ? {\n                total_execucoes: saude.total_execucoes ?? 0,\n                total_erros: saude.total_erros ?? 0,\n                taxa_sucesso_geral: saude.taxa_sucesso_geral ?? null,\n                por_workflow: (saude.por_workflow ?? []).slice(0, 20),\n            }\n            : { erro: saude?.erro ?? 'Saúde dos workflows indisponível.' },\n    };\n}\nfunction textoResumoDiario(m) {\n    const a = m.agente ?? {};\n    const s = m.supervisao ?? {};\n    const q = m.qualidade ?? {};\n    const i = m.incidentes ?? {};\n    const sa = m.saude ?? {};\n    const causas = (m.incidentes_por_causa ?? []).map((c) => `${esc(c.causa)} ${c.incidentes}`).join(', ') || 'nenhum';\n    const linhas = [\n        `📊 <b>Sentinela · resumo (${m.periodo_horas ?? 24} h)</b>`,\n        '',\n        `<b>Workflows:</b> ${fmtNum(sa.total_execucoes)} execuções, ${fmtNum(sa.total_erros)} erro(s), sucesso ${fmtPct(sa.taxa_sucesso_geral)}`,\n        `<b>Incidentes:</b> ${fmtNum(i.total)} (${fmtNum(i.recorrentes)} recorrente(s)) · ${causas}`,\n        `<b>Agente:</b> ${fmtNum(a.interacoes)} respostas · p50 ${fmtDuracao(a.duracao_p50_ms)} · p95 ${fmtDuracao(a.duracao_p95_ms)}`,\n        `   fonte citada ${fmtPct(a.taxa_fonte_citada_pct)} · insuficiente ${fmtPct(a.taxa_insuficiente_pct)} · erros ${fmtNum(a.erros)} · reserva ${fmtNum(a.usos_modelo_reserva)}`,\n        `   tokens ${fmtNum((a.tokens_entrada ?? 0) + (a.tokens_saida ?? 0))} · custo estimado US$ ${String(a.custo_estimado_usd ?? 0).replace('.', ',')} · 👍 ${fmtNum(a.feedback_positivo)} 👎 ${fmtNum(a.feedback_negativo)}`,\n        `<b>Supervisão:</b> ${fmtNum(s.propostas)} pedido(s) · ${fmtNum(s.executadas)} executado(s) · ${fmtNum(s.recusadas)} recusado(s) · ${fmtNum(s.expiradas)} expirado(s) · MTTA ${fmtDuracao((s.mtta_mediana_s ?? null) === null ? null : s.mtta_mediana_s * 1000)} · MTTR ${fmtDuracao((s.mttr_mediana_s ?? null) === null ? null : s.mttr_mediana_s * 1000)}`,\n    ];\n    if (q.rodada)\n        linhas.push(`<b>Qualidade (S07):</b> acerto de fonte ${fmtPct(q.acerto_fonte_pct)} · recusa correta ${fmtPct(q.recusa_correta_pct)} · fidelidade ${String(q.fidelidade_media ?? '–').replace('.', ',')}`);\n    return linhas.join('\\n');\n}\nfunction gerarPainel(m) {\n    const dados = JSON.stringify(m).replace(/</g, '\\\\u003c');\n    const a = m.agente ?? {};\n    const s = m.supervisao ?? {};\n    const q = m.qualidade ?? {};\n    const i = m.incidentes ?? {};\n    const sa = m.saude ?? {};\n    const tile = (rotulo, valor, nota = '') => `<div class=\"tile\"><div class=\"tile-label\">${esc(rotulo)}</div><div class=\"tile-value\">${esc(valor)}</div>${nota ? `<div class=\"tile-note\">${esc(nota)}</div>` : ''}</div>`;\n    const ms = (seg) => (seg === null || seg === undefined ? null : Number(seg) * 1000);\n    const linhasSaude = (sa.por_workflow ?? [])\n        .map((w) => `<tr><td>${esc(w.workflow)}</td><td class=\"n\">${fmtNum(w.execucoes)}</td><td class=\"n\">${fmtNum(w.erro)}</td><td class=\"n\">${fmtPct(w.taxa_sucesso)}</td><td class=\"n\">${fmtDuracao(w.duracao_p50_ms)}</td><td class=\"n\">${fmtDuracao(w.duracao_p95_ms)}</td></tr>`)\n        .join('');\n    const linhasQual = (m.qualidade_historico ?? [])\n        .map((r) => `<tr><td>${esc(r.rodada)}</td><td class=\"n\">${fmtNum(r.perguntas)}</td><td class=\"n\">${fmtPct(r.acerto_fonte_pct)}</td><td class=\"n\">${fmtPct(r.recusa_correta_pct)}</td><td class=\"n\">${String(r.fidelidade_media ?? '–').replace('.', ',')}</td></tr>`)\n        .join('');\n    return `<!DOCTYPE html>\n<html lang=\"pt-BR\">\n<head>\n<meta charset=\"utf-8\">\n<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n<title>Sentinela · painel de métricas</title>\n<script src=\"https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js\"></script>\n<style>\n.viz-root { color-scheme: light; --surface-0:#f6f6f4; --surface-1:#ffffff; --border:#e3e3e0; --grid:#ececea;\n  --text-primary:#191919; --text-secondary:#666666; --series-1:#257de0; --good:#0aac23; --critical:#dc3c3d; }\n@media (prefers-color-scheme: dark) { .viz-root { color-scheme: dark; --surface-0:#111111; --surface-1:#191919; --border:#2c2c2c; --grid:#262626;\n  --text-primary:#efefef; --text-secondary:#9c9c9c; --series-1:#338ced; --good:#0aac23; --critical:#dc3c3d; } }\n* { box-sizing: border-box; }\nbody { margin:0; font:14px/1.45 system-ui, -apple-system, \"Segoe UI\", Roboto, sans-serif; }\n.viz-root { background:var(--surface-0); color:var(--text-primary); min-height:100vh; padding:24px; }\nheader { display:flex; justify-content:space-between; align-items:baseline; flex-wrap:wrap; gap:8px; margin-bottom:20px; }\nh1 { font-size:20px; margin:0; } h2 { font-size:15px; margin:0 0 12px; }\n.meta { color:var(--text-secondary); font-size:12px; }\n.grid { display:grid; gap:16px; grid-template-columns:repeat(auto-fit, minmax(160px, 1fr)); margin-bottom:16px; }\n.cards { display:grid; gap:16px; grid-template-columns:repeat(auto-fit, minmax(340px, 1fr)); margin-bottom:16px; }\n.tile, .card { background:var(--surface-1); border:1px solid var(--border); border-radius:10px; padding:14px 16px; }\n.tile-label { color:var(--text-secondary); font-size:12px; }\n.tile-value { font-size:22px; white-space:nowrap; font-weight:600; margin-top:2px; font-variant-numeric:tabular-nums; }\n.tile-note { color:var(--text-secondary); font-size:12px; margin-top:2px; }\n.chart { position:relative; height:220px; }\ntable { width:100%; border-collapse:collapse; font-size:13px; }\nth, td { text-align:left; padding:6px 8px; border-bottom:1px solid var(--grid); }\nth { color:var(--text-secondary); font-weight:500; } td.n, th.n { text-align:right; font-variant-numeric:tabular-nums; }\ndetails { margin-top:8px; color:var(--text-secondary); font-size:12px; } summary { cursor:pointer; }\n.section-title { margin:24px 0 10px; font-size:13px; color:var(--text-secondary); text-transform:uppercase; letter-spacing:.04em; }\n</style>\n</head>\n<body>\n<div class=\"viz-root\">\n<header>\n  <h1>Sentinela · painel de métricas</h1>\n  <div class=\"meta\">Janela de ${esc(m.periodo_horas)} h · gerado em ${esc(new Date(m.gerado_em ?? Date.now()).toLocaleString('pt-BR', { timeZone: 'America/Sao_Paulo' }))}</div>\n</header>\n\n<div class=\"section-title\">Saúde dos fluxos e incidentes</div>\n<div class=\"grid\">\n  ${tile('Execuções', fmtNum(sa.total_execucoes), `${fmtNum(sa.total_erros)} com erro`)}\n  ${tile('Taxa de sucesso', fmtPct(sa.taxa_sucesso_geral))}\n  ${tile('Incidentes', fmtNum(i.total), `${fmtNum(i.recorrentes)} recorrente(s)`)}\n  ${tile('MTTA (mediana)', fmtDuracao(ms(s.mtta_mediana_s)), 'pedido → decisão humana')}\n  ${tile('MTTR (mediana)', fmtDuracao(ms(s.mttr_mediana_s)), 'incidente → ação executada')}\n</div>\n\n<div class=\"section-title\">Agente</div>\n<div class=\"grid\">\n  ${tile('Respostas', fmtNum(a.interacoes))}\n  ${tile('Tempo p50 / p95', `${fmtDuracao(a.duracao_p50_ms)} / ${fmtDuracao(a.duracao_p95_ms)}`)}\n  ${tile('Com fonte citada', fmtPct(a.taxa_fonte_citada_pct))}\n  ${tile('Informação insuficiente', fmtPct(a.taxa_insuficiente_pct))}\n  ${tile('Tokens por resposta', fmtNum(a.tokens_medios_por_resposta), `custo estimado US$ ${String(a.custo_estimado_usd ?? 0).replace('.', ',')}`)}\n  ${tile('Erros · reserva', `${fmtNum(a.erros)} · ${fmtNum(a.usos_modelo_reserva)}`, 'falhas do agente · uso do modelo reserva')}\n  ${tile('Feedback', `👍 ${fmtNum(a.feedback_positivo)} · 👎 ${fmtNum(a.feedback_negativo)}`)}\n</div>\n\n<div class=\"cards\">\n  <div class=\"card\"><h2>Respostas do agente por dia</h2><div class=\"chart\"><canvas id=\"g-dia\" role=\"img\" aria-label=\"Respostas do agente por dia\"></canvas></div>\n    <details><summary>Ver tabela</summary><table id=\"t-dia\"></table></details></div>\n  <div class=\"card\"><h2>Incidentes por causa</h2><div class=\"chart\"><canvas id=\"g-causa\" role=\"img\" aria-label=\"Incidentes por causa\"></canvas></div>\n    <details><summary>Ver tabela</summary><table id=\"t-causa\"></table></details></div>\n  <div class=\"card\"><h2>Supervisão humana: pedidos de ação</h2><div class=\"chart\"><canvas id=\"g-sup\" role=\"img\" aria-label=\"Pedidos de ação por desfecho\"></canvas></div>\n    <details><summary>Ver tabela</summary><table id=\"t-sup\"></table></details></div>\n</div>\n\n<div class=\"section-title\">Qualidade das respostas (S07)</div>\n<div class=\"grid\">\n  ${tile('Acerto de fonte', fmtPct(q.acerto_fonte_pct), 'documento esperado citado')}\n  ${tile('Recusa correta', fmtPct(q.recusa_correta_pct), q.rodada ? `${fmtNum(q.falsas_recusas)} falsa(s) recusa(s)` : 'recusa só sem base')}\n  ${tile('Fidelidade média', String(q.fidelidade_media ?? '–').replace('.', ','), 'IA como juíza, 0 a 1')}\n  ${tile('Última rodada', q.rodada ? `${fmtNum(q.perguntas)} perguntas` : 'nenhuma', q.rodada ? String(q.rodada) : '')}\n</div>\n<div class=\"cards\">\n  <div class=\"card\"><h2>Rodadas de avaliação</h2>\n    <table><thead><tr><th>Rodada</th><th class=\"n\">Perguntas</th><th class=\"n\">Acerto de fonte</th><th class=\"n\">Recusa correta</th><th class=\"n\">Fidelidade</th></tr></thead><tbody>${linhasQual || '<tr><td colspan=\"5\">Nenhuma rodada ainda.</td></tr>'}</tbody></table></div>\n  <div class=\"card\"><h2>Workflows (API do n8n)</h2>\n    <table><thead><tr><th>Workflow</th><th class=\"n\">Exec.</th><th class=\"n\">Erros</th><th class=\"n\">Sucesso</th><th class=\"n\">p50</th><th class=\"n\">p95</th></tr></thead><tbody>${linhasSaude || '<tr><td colspan=\"6\">Nenhuma execução na janela.</td></tr>'}</tbody></table></div>\n</div>\n</div>\n<script>\nconst M = ${dados};\nconst css = (v) => getComputedStyle(document.querySelector('.viz-root')).getPropertyValue(v).trim();\nfunction tabela(id, cab, linhas) {\n  document.getElementById(id).innerHTML = '<thead><tr>' + cab.map((c, i) => '<th' + (i ? ' class=\"n\"' : '') + '>' + c + '</th>').join('') + '</tr></thead><tbody>' +\n    linhas.map((l) => '<tr>' + l.map((v, i) => '<td' + (i ? ' class=\"n\"' : '') + '>' + v + '</td>').join('') + '</tr>').join('') + '</tbody>';\n}\nfunction barras(id, rotulos, valores, opc = {}) {\n  if (!window.Chart) return;\n  new Chart(document.getElementById(id), {\n    type: 'bar',\n    data: { labels: rotulos, datasets: [{ label: opc.nome || '', data: valores, backgroundColor: opc.cores || css('--series-1'), borderRadius: 4, borderSkipped: 'start', maxBarThickness: 28, categoryPercentage: 0.7 }] },\n    options: { indexAxis: opc.horizontal ? 'y' : 'x', responsive: true, maintainAspectRatio: false, plugins: { legend: { display: false },\n      tooltip: { callbacks: { label: (c) => ' ' + (opc.nome ? opc.nome + ': ' : '') + c.formattedValue } } },\n      scales: { x: { grid: { display: !!opc.horizontal, color: css('--grid') }, ticks: { color: css('--text-secondary'), precision: 0, maxRotation: 0, autoSkip: false, font: { size: 11 } }, border: { display: false } },\n                y: { grid: { display: !opc.horizontal, color: css('--grid') }, ticks: { color: css('--text-secondary'), precision: 0 }, border: { display: false }, beginAtZero: true } } },\n  });\n}\nconst dias = M.agente_por_dia || [];\nbarras('g-dia', dias.map((d) => d.dia.slice(5).split('-').reverse().join('/')), dias.map((d) => d.interacoes), { nome: 'Respostas' });\ntabela('t-dia', ['Dia', 'Respostas', 'p50 (ms)', 'p95 (ms)'], dias.map((d) => [d.dia, d.interacoes, d.p50_ms, d.p95_ms]));\nconst causas = M.incidentes_por_causa || [];\nbarras('g-causa', causas.map((c) => c.causa), causas.map((c) => c.incidentes), { nome: 'Incidentes', horizontal: true });\ntabela('t-causa', ['Causa', 'Incidentes', 'Ocorrências'], causas.map((c) => [c.causa, c.incidentes, c.ocorrencias]));\nconst s = M.supervisao || {};\nconst sup = [['Propostos', s.propostas], ['Executados', s.executadas], ['Falharam', s.falharam], ['Recusados', s.recusadas], ['Expirados', s.expiradas], ['Pendentes', s.pendentes]];\nbarras('g-sup', sup.map((x) => x[0]), sup.map((x) => x[1] || 0), { nome: 'Pedidos' });\ntabela('t-sup', ['Desfecho', 'Pedidos'], sup.map((x) => [x[0], x[1] || 0]));\n</script>\n</body>\n</html>`;\n}\n\n// ---- entrada ----\n\nreturn [{ json: { html: gerarPainel($input.first().json.indicadores) } }];"
+      }
+    },
+    {
+      "id": "32addb58-9bd1-4ab9-a371-637cff918a5e",
+      "name": "Responder painel",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.5,
+      "position": [
+        2600,
+        460
+      ],
+      "parameters": {
+        "respondWith": "text",
+        "responseBody": "={{ $json.html }}",
+        "options": {
+          "responseHeaders": {
+            "entries": [
+              {
+                "name": "Content-Type",
+                "value": "text/html; charset=utf-8"
+              },
+              {
+                "name": "Cache-Control",
+                "value": "no-store"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "id": "deb49750-162e-4abe-b78f-1b7e27e7d91c",
+      "name": "Responder JSON",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.5,
+      "position": [
+        2340,
+        620
+      ],
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify($json.indicadores) }}",
+        "options": {}
+      }
+    },
+    {
+      "id": "5a0bde0c-1401-4147-97d1-a926c000bdc4",
+      "name": "Destino desconhecido",
+      "type": "n8n-nodes-base.noOp",
+      "typeVersion": 1,
+      "position": [
+        2340,
+        780
+      ],
+      "parameters": {}
+    }
+  ],
+  "connections": {
+    "Todo dia às 08:05": {
+      "main": [
+        [
+          {
+            "node": "Destino: relatório",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Painel (navegador)": {
+      "main": [
+        [
+          {
+            "node": "Destino: painel",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Métricas (API)": {
+      "main": [
+        [
+          {
+            "node": "Destino: API",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Destino: relatório": {
+      "main": [
+        [
+          {
+            "node": "Coletar tokens antes?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Destino: painel": {
+      "main": [
+        [
+          {
+            "node": "Coletar tokens antes?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Destino: API": {
+      "main": [
+        [
+          {
+            "node": "Coletar tokens antes?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Coletar tokens antes?": {
+      "main": [
+        [
+          {
+            "node": "Coletar tokens (S06-COL)",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Parâmetros",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Coletar tokens (S06-COL)": {
+      "main": [
+        [
+          {
+            "node": "Parâmetros",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Parâmetros": {
+      "main": [
+        [
+          {
+            "node": "Indicadores do Supabase",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Indicadores do Supabase": {
+      "main": [
+        [
+          {
+            "node": "Saúde dos workflows (S02)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Saúde dos workflows (S02)": {
+      "main": [
+        [
+          {
+            "node": "Juntar indicadores",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Juntar indicadores": {
+      "main": [
+        [
+          {
+            "node": "Destino",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Destino": {
+      "main": [
+        [
+          {
+            "node": "Texto do resumo diário",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Gerar painel HTML",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Responder JSON",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Destino desconhecido",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Texto do resumo diário": {
+      "main": [
+        [
+          {
+            "node": "Enviar resumo diário",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Enviar resumo diário": {
+      "main": [
+        [
+          {
+            "node": "Pedido pela API?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Pedido pela API?": {
+      "main": [
+        [
+          {
+            "node": "Responder envio",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Fim (agendado)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Gerar painel HTML": {
+      "main": [
+        [
+          {
+            "node": "Responder painel",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "America/Sao_Paulo",
+    "saveManualExecutions": true,
+    "saveDataErrorExecution": "all",
+    "saveDataSuccessExecution": "all",
+    "saveExecutionProgress": true,
+    "errorWorkflow": "@@WF:F14-A"
+  },
+  "meta": {
+    "codigo": "S06",
+    "gerado_por": "scripts/02-trabalho-tecnico/n8n/gerar.ts"
+  }
+}
